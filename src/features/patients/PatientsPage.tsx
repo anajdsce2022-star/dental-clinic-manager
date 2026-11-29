@@ -969,8 +969,15 @@ async function createPatientPdf(
   return filename
 }
 
-export function PatientsPage({ role }: { role: ClinicRole | null }) {
+export function PatientsPage({
+  role,
+  demoMode = false,
+}: {
+  role: ClinicRole | null
+  demoMode?: boolean
+}) {
   const navigate = useNavigate()
+  const canDeletePatients = demoMode || role === 'admin'
 
   const [patients, setPatients] =
     useState<Patient[]>(loadPatients)
@@ -1472,7 +1479,7 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
   }
 
   function deletePatient(id: string) {
-    if (role === 'doctor') {
+    if (!demoMode && role !== 'admin') {
       requestPatientDeletion(id)
       return
     }
@@ -1701,9 +1708,9 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
           Search and manage patient records.
         </p>
 
-        {role === 'doctor' && (
+        {!canDeletePatients && (
           <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            Patient records cannot be deleted from a doctor account. Use
+            Patient records can only be deleted from an admin account. Use
             “Request via Helpdesk” to ask an admin to review; submitting a
             request does not change patient data.
           </p>
@@ -1923,7 +1930,7 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
                             Edit
                           </button>
 
-                          {role === 'doctor' ? (
+                          {!canDeletePatients ? (
                             <button
                               type="button"
                               onClick={() => requestPatientDeletion(patient.id)}

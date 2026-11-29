@@ -104,6 +104,7 @@ test('doctor delete action opens a prefilled request without deleting the patien
 }) => {
   let createdTicket: Record<string, unknown> | null = null
   let patientDeleteRequests = 0
+  const dialogs: string[] = []
   const patientRow = {
     collection: 'patients',
     record_key: patientId,
@@ -111,6 +112,11 @@ test('doctor delete action opens a prefilled request without deleting the patien
     created_at: now,
     updated_at: now,
   }
+
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.message())
+    await dialog.dismiss()
+  })
 
   await mockAuthAndMembership(page, 'doctor')
   await page.route('**/rest/v1/clinic_records**', async (route) => {
@@ -144,9 +150,15 @@ test('doctor delete action opens a prefilled request without deleting the patien
   })
 
   await signIn(page, 'doctor')
+  await expect(
+    page.getByText(
+      'Cloud sync is on. Other devices load the latest changes when refreshed.',
+    ),
+  ).toBeVisible()
+  await expect(page.getByText(/not production-validated/)).toHaveCount(0)
   await page.getByRole('link', { name: 'Patients', exact: true }).click()
   await expect(
-    page.getByText(/Patient records cannot be deleted from a doctor account/),
+    page.getByText(/Patient records can only be deleted from an admin account/),
   ).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Delete', exact: true }),
@@ -154,6 +166,7 @@ test('doctor delete action opens a prefilled request without deleting the patien
   await page.getByRole('button', { name: 'Request via Helpdesk' }).click()
 
   await expect(page).toHaveURL(/#\/helpdesk$/)
+  expect(dialogs).toEqual([])
   await expect(page.getByLabel('Subject')).toHaveValue(
     'Patient record deletion request',
   )

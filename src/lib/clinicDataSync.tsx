@@ -412,8 +412,8 @@ export function ClinicDataSyncGate({
 
   return (
     <>
-      <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-sm text-amber-950">
-        Cloud sync is enabled, but this build is not production-validated. Do not enter real patient data. Refresh another device to load the latest changes.
+      <div className="border-b border-clinic-line bg-white px-4 py-2 text-center text-sm text-clinic-ink/60">
+        Cloud sync is on. Other devices load the latest changes when refreshed.
       </div>
       {status.phase === 'syncing' && (
         <div role="status" className="border-b border-sky-200 bg-sky-50 px-4 py-2 text-center text-sm text-sky-900">
