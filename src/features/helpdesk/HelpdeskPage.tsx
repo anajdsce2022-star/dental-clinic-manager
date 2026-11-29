@@ -4,7 +4,7 @@ import { useClinicAuth } from '../../lib/useClinicAuth'
 import { supabase } from '../../lib/supabase'
 
 const ticketCategories = [
-  { value: 'data_deletion', label: 'Patient data request' },
+  { value: 'data_deletion', label: 'Data deletion request' },
   { value: 'account_access', label: 'Account access' },
   { value: 'sync_issue', label: 'Cloud sync' },
   { value: 'bug_report', label: 'Report a problem' },

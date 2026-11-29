@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
 import { jsPDF } from 'jspdf'
 import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
@@ -1465,16 +1466,11 @@ export function PatientsPage({
     const patient = patients.find((record) => record.id === id)
     if (!patient) return
 
-    navigate('/helpdesk', {
-      state: {
-        ticketDraft: {
-          category: 'data_deletion',
-          priority: 'normal',
-          subject: 'Patient record deletion request',
-          description: `Please review patient record ${patient.patientNumber || patient.id} and advise on the approved deletion process.`,
-          patientRecordKey: patient.id,
-        },
-      },
+    requestClinicRecordDeletion(navigate, {
+      recordType: 'Patient record',
+      recordId: patient.id,
+      displayId: patient.patientNumber || patient.id,
+      patientRecordKey: patient.id,
     })
   }
 

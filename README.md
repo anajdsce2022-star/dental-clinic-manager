@@ -112,9 +112,10 @@ the database's `updated_at` value to detect conflicting edits. A sync error is
 shown in the app and can be retried. Database row-level security remains the
 authority for access: doctors cannot delete records or manage memberships.
 
-Doctors who request patient deletion are routed to Helpdesk to submit a ticket.
-The request is reviewed by an admin and does not automatically alter or delete
-patient, appointment, treatment, or invoice records.
+Doctors cannot directly delete clinic records. Delete actions for patients,
+appointments, treatments, invoices, and expenses open a prefilled Helpdesk
+request instead. An admin reviews the request; submitting it does not change or
+delete any clinic data.
 
 This first sync implementation has not been validated for production use.
 Do not enter real patient data until access roles, conflicts, backup/restore,
