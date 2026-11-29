@@ -484,7 +484,7 @@ function ClinicApp({
 
             <Route
               path="/patients"
-              element={<PatientsPage role={role} />}
+              element={<PatientsPage role={role} demoMode={demoMode} />}
             />
 
             <Route
