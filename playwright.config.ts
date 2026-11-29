@@ -37,7 +37,11 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-demo',
-      testIgnore: ['**/cloud-sync.spec.ts', '**/password-reset.spec.ts'],
+      testIgnore: [
+        '**/cloud-sync.spec.ts',
+        '**/password-reset.spec.ts',
+        '**/helpdesk.spec.ts',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         baseURL: demoBaseUrl,
@@ -45,7 +49,11 @@ export default defineConfig({
     },
     {
       name: 'chromium-cloud',
-      testMatch: ['**/cloud-sync.spec.ts', '**/password-reset.spec.ts'],
+      testMatch: [
+        '**/cloud-sync.spec.ts',
+        '**/password-reset.spec.ts',
+        '**/helpdesk.spec.ts',
+      ],
       use: {
         ...devices['Desktop Chrome'],
         baseURL: cloudBaseUrl,
