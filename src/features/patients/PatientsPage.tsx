@@ -1454,24 +1454,26 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
     setShowForm(true)
   }
 
-  function deletePatient(
-    id: string,
-  ) {
-    if (role === 'doctor') {
-      const patient = patients.find((record) => record.id === id)
-      if (!patient) return
+  function requestPatientDeletion(id: string) {
+    const patient = patients.find((record) => record.id === id)
+    if (!patient) return
 
-      navigate('/helpdesk', {
-        state: {
-          ticketDraft: {
-            category: 'data_deletion',
-            priority: 'normal',
-            subject: 'Patient record deletion request',
-            description: `Please review patient record ${patient.patientNumber || patient.id} and advise on the approved deletion process.`,
-            patientRecordKey: patient.id,
-          },
+    navigate('/helpdesk', {
+      state: {
+        ticketDraft: {
+          category: 'data_deletion',
+          priority: 'normal',
+          subject: 'Patient record deletion request',
+          description: `Please review patient record ${patient.patientNumber || patient.id} and advise on the approved deletion process.`,
+          patientRecordKey: patient.id,
         },
-      })
+      },
+    })
+  }
+
+  function deletePatient(id: string) {
+    if (role === 'doctor') {
+      requestPatientDeletion(id)
       return
     }
 
@@ -1699,6 +1701,14 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
           Search and manage patient records.
         </p>
 
+        {role === 'doctor' && (
+          <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            Patient records cannot be deleted from a doctor account. Use
+            “Request via Helpdesk” to ask an admin to review; submitting a
+            request does not change patient data.
+          </p>
+        )}
+
         <div className="mt-6 rounded-2xl border border-clinic-line bg-white p-3 shadow-sm sm:p-4">
           <div className="mb-3 flex items-center justify-between px-1">
             <div className="text-xs font-semibold uppercase tracking-widest text-clinic-ink/45">
@@ -1913,16 +1923,23 @@ export function PatientsPage({ role }: { role: ClinicRole | null }) {
                             Edit
                           </button>
 
-                          <button
-                            onClick={() =>
-                              deletePatient(
-                                patient.id,
-                              )
-                            }
-                            className="text-sm font-medium text-clinic-clay hover:underline"
-                          >
-                            {role === 'doctor' ? 'Request deletion' : 'Delete'}
-                          </button>
+                          {role === 'doctor' ? (
+                            <button
+                              type="button"
+                              onClick={() => requestPatientDeletion(patient.id)}
+                              className="text-sm font-medium text-clinic-teal hover:underline"
+                            >
+                              Request via Helpdesk
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => deletePatient(patient.id)}
+                              className="text-sm font-medium text-clinic-clay hover:underline"
+                            >
+                              Delete
+                            </button>
+                          )}
                         </td>
                       </tr>
                     )

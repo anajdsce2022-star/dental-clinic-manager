@@ -145,7 +145,13 @@ test('doctor delete action opens a prefilled request without deleting the patien
 
   await signIn(page, 'doctor')
   await page.getByRole('link', { name: 'Patients', exact: true }).click()
-  await page.getByRole('button', { name: 'Request deletion' }).click()
+  await expect(
+    page.getByText(/Patient records cannot be deleted from a doctor account/),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Delete', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'Request via Helpdesk' }).click()
 
   await expect(page).toHaveURL(/#\/helpdesk$/)
   await expect(page.getByLabel('Subject')).toHaveValue(
