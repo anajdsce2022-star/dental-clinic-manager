@@ -489,17 +489,17 @@ function ClinicApp({
 
             <Route
               path="/appointments"
-              element={<AppointmentsPage />}
+              element={<AppointmentsPage role={role} demoMode={demoMode} />}
             />
 
             <Route
               path="/treatments"
-              element={<TreatmentsPage />}
+              element={<TreatmentsPage role={role} demoMode={demoMode} />}
             />
 
             <Route
               path="/billing"
-              element={<BillingPage />}
+              element={<BillingPage role={role} demoMode={demoMode} />}
             />
 
             <Route
@@ -509,7 +509,7 @@ function ClinicApp({
 
             <Route
               path="/expenses"
-              element={<ExpensesPage />}
+              element={<ExpensesPage role={role} demoMode={demoMode} />}
             />
 
             <Route

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
+import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
@@ -810,8 +812,15 @@ function applyInventoryForTreatment(
   return { inventory: nextInventory, history: nextHistory, warnings }
 }
 
-export function TreatmentsPage() {
+export function TreatmentsPage({
+  role,
+  demoMode = false,
+}: {
+  role: ClinicRole | null
+  demoMode?: boolean
+}) {
   const navigate = useNavigate()
+  const canDeleteRecords = demoMode || role === 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
   const [patients, setPatients] = useState<Patient[]>(loadPatients)
   const [treatments, setTreatments] = useState<Treatment[]>(loadTreatments)
@@ -1458,6 +1467,17 @@ export function TreatmentsPage() {
   }
 
   function deleteTreatment(id: string) {
+    const treatment = treatments.find((record) => record.id === id)
+    if (!treatment) return
+    if (!canDeleteRecords) {
+      requestClinicRecordDeletion(navigate, {
+        recordType: 'Treatment',
+        recordId: treatment.id,
+        patientRecordKey: treatment.patientId,
+      })
+      return
+    }
+
     if (!window.confirm('Delete this treatment record? This action cannot be undone.')) return
     setTreatments((current) => current.filter((t) => t.id !== id))
   }
@@ -1789,10 +1809,17 @@ export function TreatmentsPage() {
                             className="rounded-lg border border-clinic-line px-3 py-2 text-xs font-semibold hover:bg-clinic-paper">
                             Edit
                           </button>
-                          <button type="button" onClick={() => deleteTreatment(treatment.id)}
-                            className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">
-                            Delete
-                          </button>
+                          {canDeleteRecords ? (
+                            <button type="button" onClick={() => deleteTreatment(treatment.id)}
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50">
+                              Delete
+                            </button>
+                          ) : (
+                            <button type="button" onClick={() => deleteTreatment(treatment.id)}
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-clinic-teal hover:bg-clinic-paper">
+                              Request via Helpdesk
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

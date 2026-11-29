@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { useMemo, useState } from 'react'
 import { CalendarDays, CalendarClock, Clock, Search, X } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
+import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
@@ -491,8 +493,15 @@ function loadAppointments(): Appointment[] {
   }
 }
 
-export function AppointmentsPage() {
+export function AppointmentsPage({
+  role,
+  demoMode = false,
+}: {
+  role: ClinicRole | null
+  demoMode?: boolean
+}) {
   const navigate = useNavigate()
+  const canDeleteRecords = demoMode || role === 'admin'
   const [searchParams] = useSearchParams()
   const [patients, setPatients] = useState<Patient[]>(loadPatients)
   const [appointments, setAppointments] = useState<Appointment[]>(loadAppointments)
@@ -1065,6 +1074,14 @@ export function AppointmentsPage() {
     )
 
     if (!appointment) return
+    if (!canDeleteRecords) {
+      requestClinicRecordDeletion(navigate, {
+        recordType: 'Appointment',
+        recordId: appointment.id,
+        patientRecordKey: appointment.patientId,
+      })
+      return
+    }
 
     const confirmed = window.confirm(
       `Delete the appointment for ${appointment.patientName}?`,
@@ -1370,12 +1387,23 @@ export function AppointmentsPage() {
                             Edit
                           </button>
 
-                          <button
-                            onClick={() => deleteAppointment(appointment.id)}
-                            className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                          >
-                            Delete
-                          </button>
+                          {canDeleteRecords ? (
+                            <button
+                              type="button"
+                              onClick={() => deleteAppointment(appointment.id)}
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                            >
+                              Delete
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => deleteAppointment(appointment.id)}
+                              className="rounded-lg px-3 py-2 text-xs font-semibold text-clinic-teal hover:bg-clinic-paper"
+                            >
+                              Request via Helpdesk
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -1512,12 +1540,23 @@ export function AppointmentsPage() {
                       Edit
                     </button>
 
-                    <button
-                      onClick={() => deleteAppointment(appointment.id)}
-                      className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600"
-                    >
-                      Delete
-                    </button>
+                    {canDeleteRecords ? (
+                      <button
+                        type="button"
+                        onClick={() => deleteAppointment(appointment.id)}
+                        className="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-600"
+                      >
+                        Delete
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => deleteAppointment(appointment.id)}
+                        className="rounded-lg bg-clinic-paper px-3 py-2 text-xs font-semibold text-clinic-teal"
+                      >
+                        Request via Helpdesk
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

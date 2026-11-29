@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
+import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
 
 type Expense = {
@@ -116,7 +119,15 @@ function formatDate(date: string) {
   return `${parts[2]}-${parts[1]}-${parts[0]}`
 }
 
-export function ExpensesPage() {
+export function ExpensesPage({
+  role,
+  demoMode = false,
+}: {
+  role: ClinicRole | null
+  demoMode?: boolean
+}) {
+  const navigate = useNavigate()
+  const canDeleteRecords = demoMode || role === 'admin'
   const [expenses, setExpenses] = useState<Expense[]>(loadExpenses)
   const [showForm, setShowForm] = useState(false)
   const [search, setSearch] = useState('')
@@ -270,6 +281,16 @@ export function ExpensesPage() {
   }
 
   function deleteExpense(id: string) {
+    const expense = expenses.find((record) => record.id === id)
+    if (!expense) return
+    if (!canDeleteRecords) {
+      requestClinicRecordDeletion(navigate, {
+        recordType: 'Expense record',
+        recordId: expense.id,
+      })
+      return
+    }
+
     const confirmed = window.confirm(
       'Delete this expense record?',
     )
@@ -459,15 +480,23 @@ export function ExpensesPage() {
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        deleteExpense(expense.id)
-                      }
-                      className="rounded-lg px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50"
-                    >
-                      Delete
-                    </button>
+                    {canDeleteRecords ? (
+                      <button
+                        type="button"
+                        onClick={() => deleteExpense(expense.id)}
+                        className="rounded-lg px-3 py-2 text-xs font-medium text-red-600 transition hover:bg-red-50"
+                      >
+                        Delete
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => deleteExpense(expense.id)}
+                        className="rounded-lg px-3 py-2 text-xs font-medium text-clinic-teal transition hover:bg-clinic-paper"
+                      >
+                        Request via Helpdesk
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

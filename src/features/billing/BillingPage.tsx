@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { FormEvent } from 'react'
 import { jsPDF } from 'jspdf'
+import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
+import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
@@ -469,7 +471,15 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#039;')
 }
 
-export function BillingPage() {
+export function BillingPage({
+  role,
+  demoMode = false,
+}: {
+  role: ClinicRole | null
+  demoMode?: boolean
+}) {
+  const navigate = useNavigate()
+  const canDeleteRecords = demoMode || role === 'admin'
   const [searchParams, setSearchParams] = useSearchParams()
   const [patients, setPatients] = useState<Patient[]>(
     loadPatients,
@@ -948,6 +958,17 @@ export function BillingPage() {
   }
 
   function deleteInvoice(id: string) {
+    const invoice = invoices.find((record) => record.id === id)
+    if (!invoice) return
+    if (!canDeleteRecords) {
+      requestClinicRecordDeletion(navigate, {
+        recordType: 'Invoice',
+        recordId: invoice.invoiceNumber || invoice.id,
+        patientRecordKey: invoice.patientId,
+      })
+      return
+    }
+
     const confirmed = window.confirm(
       'Delete this invoice? This action cannot be undone.',
     )
@@ -2003,15 +2024,23 @@ export function BillingPage() {
                             Print
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() =>
-                              deleteInvoice(invoice.id)
-                            }
-                            className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
-                          >
-                            Delete
-                          </button>
+                          {canDeleteRecords ? (
+                            <button
+                              type="button"
+                              onClick={() => deleteInvoice(invoice.id)}
+                              className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                            >
+                              Delete
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => deleteInvoice(invoice.id)}
+                              className="rounded-lg border border-clinic-line px-3 py-2 text-xs font-semibold text-clinic-teal hover:bg-clinic-paper"
+                            >
+                              Request via Helpdesk
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

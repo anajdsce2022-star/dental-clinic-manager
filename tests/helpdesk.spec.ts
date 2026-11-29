@@ -181,6 +181,163 @@ test('doctor delete action opens a prefilled request without deleting the patien
   expect(patientDeleteRequests).toBe(0)
 })
 
+test('doctor delete actions across clinic screens route to Helpdesk', async ({
+  page,
+}) => {
+  const appointmentId = '55555555-5555-4555-8555-555555555555'
+  const treatmentId = '66666666-6666-4666-8666-666666666666'
+  const invoiceId = '77777777-7777-4777-8777-777777777777'
+  const expenseId = '88888888-8888-4888-8888-888888888888'
+  const today = new Date().toISOString().slice(0, 10)
+  let clinicDeleteRequests = 0
+  const dialogs: string[] = []
+  const clinicRows = [
+    {
+      collection: 'patients',
+      record_key: patientId,
+      data: testPatient,
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      collection: 'appointments',
+      record_key: appointmentId,
+      data: {
+        id: appointmentId,
+        patientId,
+        patientName: testPatient.name,
+        date: today,
+        time: '10:00',
+        reason: 'Checkup',
+        status: 'Scheduled',
+        notes: '',
+        requiredVisits: '1',
+      },
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      collection: 'treatments',
+      record_key: treatmentId,
+      data: {
+        id: treatmentId,
+        patientId,
+        patientName: testPatient.name,
+        treatmentName: 'Checkup',
+        tooth: '',
+        cost: 100,
+        status: 'Planned',
+        plannedVisits: 1,
+        completedVisits: 0,
+      },
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      collection: 'invoices',
+      record_key: invoiceId,
+      data: {
+        id: invoiceId,
+        invoiceNumber: 'INV-TEST-001',
+        patientId,
+        patientName: testPatient.name,
+        date: today,
+        items: [{ id: 'item-1', description: 'Checkup', quantity: 1, amount: 100 }],
+        discount: 0,
+        total: 100,
+        amountPaid: 0,
+        paymentStatus: 'Unpaid',
+        notes: '',
+      },
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      collection: 'expenses',
+      record_key: expenseId,
+      data: {
+        id: expenseId,
+        date: today,
+        category: 'Other',
+        labName: 'Test lab',
+        description: 'Test expense',
+        serviceOrProduct: 'Test item',
+        amount: 100,
+        notes: '',
+        createdAt: now,
+      },
+      created_at: now,
+      updated_at: now,
+    },
+  ]
+
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.message())
+    await dialog.dismiss()
+  })
+
+  await mockAuthAndMembership(page, 'doctor')
+  await page.route('**/rest/v1/clinic_records**', async (route) => {
+    const method = route.request().method()
+    if (method === 'DELETE') {
+      clinicDeleteRequests += 1
+      await route.fulfill({ status: 204 })
+      return
+    }
+    if (method === 'POST') {
+      const body = route.request().postDataJSON() as Record<string, unknown>
+      await route.fulfill({
+        status: 201,
+        json: {
+          record_key: body.record_key,
+          created_at: now,
+          updated_at: now,
+        },
+      })
+      return
+    }
+    if (method === 'PATCH') {
+      await route.fulfill({
+        json: {
+          record_key: new URL(route.request().url()).searchParams.get('record_key'),
+          created_at: now,
+          updated_at: now,
+        },
+      })
+      return
+    }
+    await route.fulfill({ json: clinicRows })
+  })
+  await page.route('**/rest/v1/support_tickets**', async (route) => {
+    await route.fulfill({ json: [] })
+  })
+  await page.route('**/rest/v1/support_ticket_messages**', async (route) => {
+    await route.fulfill({ json: [] })
+  })
+  await page.route('**/rest/v1/support_ticket_activity**', async (route) => {
+    await route.fulfill({ json: [] })
+  })
+
+  await signIn(page, 'doctor')
+
+  const deletionRequests = [
+    { screen: 'Appointments', subject: 'Appointment deletion request' },
+    { screen: 'Treatments', subject: 'Treatment deletion request' },
+    { screen: 'Billing', subject: 'Invoice deletion request' },
+    { screen: 'Clinic Expenses', subject: 'Expense record deletion request' },
+  ]
+
+  for (const request of deletionRequests) {
+    await page.getByRole('link', { name: request.screen, exact: true }).click()
+    await page.getByRole('button', { name: 'Request via Helpdesk' }).click()
+    await expect(page).toHaveURL(/#\/helpdesk$/)
+    await expect(page.getByLabel('Subject')).toHaveValue(request.subject)
+  }
+
+  expect(clinicDeleteRequests).toBe(0)
+  expect(dialogs).toEqual([])
+})
+
 test('only admin users see ticket management controls', async ({ page }) => {
   let currentTicket = supportTicket(adminId)
   let updatedStatus = ''
