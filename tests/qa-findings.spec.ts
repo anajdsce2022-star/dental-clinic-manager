@@ -2,23 +2,16 @@ import { test, expect } from './fixtures'
 import type { Page } from '@playwright/test'
 
 /**
- * These tests were written after a source-code audit against the QA brief's
- * business-behavior expectations. Several are EXPECTED TO FAIL against the
- * current implementation — that is intentional. They document real gaps
- * found in src/features/*, not assumptions about what the code happens to
- * do today. Do not "fix" these tests to match current behavior; fix the
- * application, then these should pass.
+ * Regression tests for business rules identified during the source audit.
+ * Keep the assertions aligned with user-visible behavior and use accessible
+ * locators so UI structure changes do not break unrelated coverage.
  */
 
 const PATIENTS_KEY = 'joshi-dental-clinic-patients'
 const APPOINTMENTS_KEY = 'joshi-dental-clinic-appointments'
 
 // ---------------------------------------------------------------------
-// PATIENTS: stored values are not trimmed/normalized even though the
-// duplicate-check logic normalizes them before comparing.
-// (src/features/patients/PatientsPage.tsx handleSubmit: normalizedPhone /
-// normalizedEmail are computed only for the duplicate check; the record
-// actually written to localStorage is `{ ...form }`, untrimmed.)
+// PATIENTS: normalize identity fields before persisting records.
 // ---------------------------------------------------------------------
 test.describe('Patients — data normalization on save', () => {
   test.beforeEach(async ({ resetClinicData, gotoRoute }) => {
@@ -31,11 +24,10 @@ test.describe('Patients — data normalization on save', () => {
   }) => {
     await page.getByRole('button', { name: '+ New patient' }).click()
     const form = page.locator('form').last()
-    const inputs = form.locator('input')
-
-    await inputs.nth(0).fill('  Spacey Patient  ')
-    await inputs.nth(1).fill('9876543210')
-    await inputs.nth(3).fill('1990-01-01')
+    await form.getByRole('textbox', { name: 'Full name' }).fill('  Spacey Patient  ')
+    await form.getByRole('textbox', { name: 'Mobile number' }).fill('9876543210')
+    await form.getByRole('textbox', { name: 'Email' }).fill('spacey@example.com')
+    await form.locator('input[type="date"]').fill('1990-01-01')
     await form.locator('select').first().selectOption('Female')
 
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -55,12 +47,10 @@ test.describe('Patients — data normalization on save', () => {
   }) => {
     await page.getByRole('button', { name: '+ New patient' }).click()
     const form = page.locator('form').last()
-    const inputs = form.locator('input')
-
-    await inputs.nth(0).fill('Case Test Patient')
-    await inputs.nth(1).fill('9876543211')
-    await inputs.nth(2).fill('  Mixed.Case@Example.COM  ')
-    await inputs.nth(3).fill('1990-01-01')
+    await form.getByRole('textbox', { name: 'Full name' }).fill('Case Test Patient')
+    await form.getByRole('textbox', { name: 'Mobile number' }).fill('9876543211')
+    await form.getByRole('textbox', { name: 'Email' }).fill('  Mixed.Case@Example.COM  ')
+    await form.locator('input[type="date"]').fill('1990-01-01')
     await form.locator('select').first().selectOption('Male')
 
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -77,9 +67,7 @@ test.describe('Patients — data normalization on save', () => {
 })
 
 // ---------------------------------------------------------------------
-// PATIENTS: no maximum length enforced on free-text fields, unlike
-// Appointments (reason ≤500, notes ≤5000) and Billing (description
-// ≤500, notes ≤2000). A pasted 20,000-character name is accepted as-is.
+// PATIENTS: reject excessively long names instead of silently persisting them.
 // ---------------------------------------------------------------------
 test.describe('Patients — excessively long input', () => {
   test.beforeEach(async ({ resetClinicData, gotoRoute }) => {
@@ -92,13 +80,12 @@ test.describe('Patients — excessively long input', () => {
   }) => {
     await page.getByRole('button', { name: '+ New patient' }).click()
     const form = page.locator('form').last()
-    const inputs = form.locator('input')
-
     const longName = 'A'.repeat(5000)
 
-    await inputs.nth(0).fill(longName)
-    await inputs.nth(1).fill('9876543212')
-    await inputs.nth(3).fill('1990-01-01')
+    await form.getByRole('textbox', { name: 'Full name' }).fill(longName)
+    await form.getByRole('textbox', { name: 'Mobile number' }).fill('9876543212')
+    await form.getByRole('textbox', { name: 'Email' }).fill('longname@example.com')
+    await form.locator('input[type="date"]').fill('1990-01-01')
     await form.locator('select').first().selectOption('Male')
 
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -110,17 +97,9 @@ test.describe('Patients — excessively long input', () => {
 })
 
 // ---------------------------------------------------------------------
-// APPOINTMENTS: recording a "reschedule" date/time alongside a
-// Cancelled/No-show status only stores it as display metadata — it does
-// NOT reserve the slot. A second, unrelated patient can be booked into
-// that exact date/time immediately afterward, producing a silent
-// double-booking of the slot the front desk believes is already spoken
-// for. (src/features/appointment/appointment.tsx: occupiesTimeSlot()
-// only returns true for Scheduled/Under treatment/Completed, so a
-// Cancelled/No-show appointment's rescheduleDate/rescheduleTime never
-// appears in getDaySlots' occupiedTimes set.)
+// APPOINTMENTS: a rescheduled date/time must remain reserved for the patient.
 // ---------------------------------------------------------------------
-test.describe('Appointments — reschedule does not reserve the new slot (bug)', () => {
+test.describe('Appointments — rescheduled slots remain reserved', () => {
   const PATIENT_A = {
     id: 'reschedule-patient-a',
     name: 'Reschedule Patient A',
@@ -257,12 +236,8 @@ test.describe('Appointments — reschedule does not reserve the new slot (bug)',
 })
 
 // ---------------------------------------------------------------------
-// BILLING: an invoice fully covered by a discount (total = 0) is
-// labeled "Unpaid" even though nothing is outstanding, because
-// getPaymentStatus() only returns "Paid" when total > 0.
-//
-// The application has now been corrected so:
-// total = 0 + amountPaid = 0 => Paid
+// BILLING: a zero-total invoice has nothing outstanding and must not be
+// represented as Unpaid.
 //
 // IMPORTANT:
 // The Billing form currently places each form control inside its
@@ -322,12 +297,8 @@ test.describe('Billing — zero-total invoice status', () => {
       .fill('Fully waived consultation')
 
     // Amount is an input directly inside the Amount Field.
-    const amountField = form
-      .locator('label')
-      .filter({ hasText: /^Amount$/ })
-
-    await amountField
-      .locator('input')
+    await form
+      .getByRole('textbox', { name: 'Amount (editable)' })
       .fill('500')
 
     // Discount is an input directly inside the Discount Field.

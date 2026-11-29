@@ -1,11 +1,18 @@
-import type { ReactNode } from 'react'
-import { NavLink, Navigate, Route, Routes } from 'react-router-dom'
+import { useState, type ReactNode } from 'react'
+import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AppointmentsPage } from './features/appointment/appointment'
 import { PatientsPage } from './features/patients/PatientsPage'
 import { TreatmentsPage } from './features/treatments/TreatmentsPage'
 import { BillingPage } from './features/billing/BillingPage'
 import { InventoryPage } from './features/inventory/InventoryPage'
 import { ReportsPage } from './features/reports/ReportsPage'
+import { ExpensesPage } from './features/expenses/ExpensesPage'
+import { LoginPage } from './features/auth/LoginPage'
+import { PasswordResetPage } from './features/auth/PasswordResetPage'
+import { ClinicDataSyncGate } from './lib/clinicDataSync'
+import { useClinicAuth } from './lib/useClinicAuth'
+import { clearLocalClinicData } from './lib/localClinicData'
+import { supabaseConfigured } from './lib/supabase'
 
 function getGreeting() {
   const hour = new Date().getHours()
@@ -307,16 +314,159 @@ function Dashboard() {
 }
 
 function App() {
+  const {
+    loading,
+    session,
+    membership,
+    error,
+    demoMode,
+    demoAuthenticated,
+    signOut,
+  } = useClinicAuth()
+  const { pathname } = useLocation()
+  const isPasswordReset = new URLSearchParams(window.location.search).get(
+    'password-reset',
+  ) === '1'
+
+  if (supabaseConfigured) {
+    if (isPasswordReset) {
+      if (loading) {
+        return (
+          <main className="flex min-h-screen items-center justify-center bg-clinic-paper text-sm text-clinic-ink/60">
+            Checking password reset…
+          </main>
+        )
+      }
+
+      return <PasswordResetPage />
+    }
+
+    if (loading) {
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-clinic-paper text-sm text-clinic-ink/60">
+          Checking clinic access…
+        </main>
+      )
+    }
+
+    if (!session) return <LoginPage />
+
+    if (!membership) {
+      return (
+        <AccessMessage
+          message={error ?? 'This account does not have an active clinic role.'}
+          onSignOut={signOut}
+        />
+      )
+    }
+
+    return (
+      <ClinicDataSyncGate
+        clinicId={membership.clinicId}
+        onSignOut={signOut}
+      >
+        <ClinicApp onSignOut={signOut} />
+      </ClinicDataSyncGate>
+    )
+  }
+
+  if (!demoMode || !demoAuthenticated) return <LoginPage />
+
+  if (pathname === '/login') {
+    return <Navigate to="/dashboard" replace />
+  }
+
+  return <ClinicApp demoMode onSignOut={signOut} />
+}
+
+function AccessMessage({
+  message,
+  onSignOut,
+}: {
+  message: string
+  onSignOut: () => Promise<void>
+}) {
+  const [error, setError] = useState('')
+
+  async function handleSignOut() {
+    setError('')
+    try {
+      await onSignOut()
+    } catch (signOutError) {
+      setError(
+        signOutError instanceof Error
+          ? signOutError.message
+          : 'Could not sign out. Please try again.',
+      )
+    }
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-clinic-paper px-4">
+      <section className="w-full max-w-lg rounded-3xl border border-clinic-line bg-white p-8 text-center shadow-xl">
+        <p className="text-sm font-semibold uppercase tracking-widest text-clinic-teal">
+          Joshi Dental Clinic
+        </p>
+        <h1 className="mt-3 font-display text-2xl font-semibold">
+          Secure access check
+        </h1>
+        <p className="mt-4 text-sm leading-6 text-clinic-ink/65">{message}</p>
+        {error && (
+          <p role="alert" className="mt-4 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={handleSignOut}
+          className="mt-6 rounded-xl border border-clinic-line px-5 py-3 text-sm font-semibold hover:bg-clinic-paper"
+        >
+          Sign out
+        </button>
+      </section>
+    </main>
+  )
+}
+
+function ClinicApp({
+  demoMode = false,
+  onSignOut,
+}: {
+  demoMode?: boolean
+  onSignOut?: () => Promise<void>
+}) {
   return (
     <div className="min-h-screen bg-clinic-paper text-clinic-ink">
       <Sidebar />
 
       <main className="lg:pl-64">
-        <Header />
+        <Header demoMode={demoMode} onSignOut={onSignOut} />
 
         <MobileNavigation />
 
         <div className="mx-auto max-w-7xl px-5 py-8 md:px-8">
+          {demoMode && (
+            <div className="mb-6 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              Local demo only: data stays in this browser and does not sync.
+              Do not enter real patient information.{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Permanently delete all clinic data stored by this local demo in this browser?',
+                    )
+                  ) {
+                    clearLocalClinicData()
+                    window.location.reload()
+                  }
+                }}
+                className="font-semibold underline underline-offset-2"
+              >
+                Clear all local data
+              </button>
+            </div>
+          )}
           <Routes>
             <Route
               path="/"
@@ -351,6 +501,11 @@ function App() {
             <Route
               path="/inventory"
               element={<InventoryPage />}
+            />
+
+            <Route
+              path="/expenses"
+              element={<ExpensesPage />}
             />
 
             <Route
@@ -425,6 +580,11 @@ function Sidebar() {
         />
 
         <NavigationItem
+          to="/expenses"
+          label="Clinic Expenses"
+        />
+
+        <NavigationItem
           to="/reports"
           label="Reports"
         />
@@ -433,7 +593,27 @@ function Sidebar() {
   )
 }
 
-function Header() {
+function Header({
+  demoMode,
+  onSignOut,
+}: {
+  demoMode: boolean
+  onSignOut?: () => Promise<void>
+}) {
+  const [signOutError, setSignOutError] = useState('')
+
+  async function handleSignOut() {
+    if (!onSignOut) return
+    setSignOutError('')
+    try {
+      await onSignOut()
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error ? error.message : 'Could not sign out. Please try again.',
+      )
+    }
+  }
+
   return (
     <header className="flex h-16 items-center justify-between border-b border-clinic-line bg-white px-5 md:px-8">
       <div>
@@ -446,8 +626,24 @@ function Header() {
         </div>
       </div>
 
-      <div className="flex h-9 w-9 items-center justify-center rounded-full bg-clinic-teal text-xs font-semibold text-white">
-        CA
+      <div className="flex items-center gap-3">
+        {signOutError && (
+          <span role="alert" className="text-xs text-red-700">
+            {signOutError}
+          </span>
+        )}
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="text-sm font-medium text-clinic-ink/65 hover:text-clinic-ink"
+          >
+            Sign out
+          </button>
+        )}
+        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-clinic-teal text-xs font-semibold text-white">
+          {demoMode ? 'DJ' : 'CA'}
+        </div>
       </div>
     </header>
   )
@@ -487,6 +683,11 @@ function MobileNavigation() {
       <NavigationItem
         to="/inventory"
         label="Inventory"
+      />
+
+      <NavigationItem
+        to="/expenses"
+        label="Expenses"
       />
 
       <NavigationItem

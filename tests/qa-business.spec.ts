@@ -19,12 +19,10 @@ async function fillPatientForm(
 ) {
   const form = await openPatientForm(page)
   const data = { ...patientData, ...overrides }
-  const inputs = form.locator('input')
-
-  await inputs.nth(0).fill(data.name)
-  await inputs.nth(1).fill(data.phone)
-  await inputs.nth(2).fill(data.email)
-  await inputs.nth(3).fill(data.dateOfBirth)
+  await form.getByRole('textbox', { name: 'Full name' }).fill(data.name)
+  await form.getByRole('textbox', { name: 'Mobile number' }).fill(data.phone)
+  await form.getByRole('textbox', { name: 'Email' }).fill(data.email)
+  await form.locator('input[type="date"]').fill(data.dateOfBirth)
   await form.locator('select').nth(0).selectOption('Female')
 
   return form
@@ -47,7 +45,7 @@ test('patient identity fields reject malformed contact data', async ({ page }) =
   await expect(page.getByText(/valid mobile number/i)).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Add patient' })).toBeVisible()
 
-  await form.locator('input').nth(1).fill('9876543210')
+  await form.getByRole('textbox', { name: 'Mobile number' }).fill('9876543210')
   await form.getByRole('button', { name: 'Add patient', exact: true }).click()
 
   await expect(page.getByText(/valid email/i)).toBeVisible()
@@ -209,6 +207,7 @@ test('treatment dates must form a valid clinical sequence', async ({ page, gotoR
   const form = page.locator('form').last()
   await form.locator('select').first().selectOption('p1')
   await form.getByRole('textbox', { name: 'Treatment name' }).fill('Root canal')
+  await form.getByRole('spinbutton', { name: 'Treatment cost' }).fill('500')
   await form.getByRole('textbox', { name: 'Start date' }).fill('2026-09-10')
   await form.getByRole('textbox', { name: 'Next visit' }).fill('2026-09-05')
   await form.getByRole('button', { name: 'Create Treatment' }).click()

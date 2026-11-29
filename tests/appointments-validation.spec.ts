@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 const PATIENT = {
   id: 'appointment-test-patient',
@@ -48,7 +48,7 @@ async function seedAppointments(
 async function showAllAppointments(page: Page) {
   await page.getByRole('button', { name: 'All appointments', exact: true }).click()
 }
-async function openAppointmentForm(page: any) {
+async function openAppointmentForm(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: '+ New appointment' }).click()
 
   const heading = page.getByRole('heading', {
@@ -66,7 +66,7 @@ async function openAppointmentForm(page: any) {
   return form
 }
 
-async function selectPatient(page: any, form: any) {
+async function selectPatient(page: Page, form: Locator) {
   const search = form.locator('#patient-search')
   await search.fill(PATIENT.name)
 
@@ -80,13 +80,13 @@ async function selectPatient(page: any, form: any) {
   await expect(search).toHaveValue(`${PATIENT.name} — ${PATIENT.phone}`)
 }
 
-async function chooseDate(form: any, date: string) {
+async function chooseDate(form: Locator, date: string) {
   const dateInput = form.locator('#appointment-form-date')
   await dateInput.fill(date)
   await expect(dateInput).toHaveValue(date)
 }
 
-async function chooseFirstAvailableSlot(form: any) {
+async function chooseFirstAvailableSlot(form: Locator) {
   const morning = form
     .getByText('Morning · 10:00 AM - 3:00 PM', { exact: true })
     .locator('..')
@@ -100,7 +100,7 @@ async function chooseFirstAvailableSlot(form: any) {
 }
 
 async function fillRegularAppointment(
-  page: any,
+  page: Page,
   values: { date?: string; visits?: string; reason?: string } = {},
 ) {
   const form = await openAppointmentForm(page)
@@ -120,7 +120,7 @@ async function fillRegularAppointment(
   return form
 }
 
-async function book(form: any) {
+async function book(form: Locator) {
   await form.getByRole('button', { name: 'Book appointment' }).click()
 }
 
@@ -352,15 +352,15 @@ test('Sunday switches to urgent-care flow', async ({ page, gotoRoute }) => {
   await selectPatient(page, form)
   await chooseDate(form, SUNDAY)
 
-  await expect(form.getByText('Urgent care only', { exact: true })).toBeVisible()
-  await expect(form.locator('#appointment-form-time')).toBeVisible()
-  await expect(form.locator('#appointment-urgent-reason')).toBeVisible()
-
+  await expect(
+    form.getByText('Sunday urgent-care slots', { exact: true }),
+  ).toBeVisible()
   await expect(
     form.getByText(
-      'Regular appointments are unavailable on Sunday. For urgent dental treatment, a flexible time can be arranged.',
+      'Regular appointments are unavailable on Sunday. Select a 30-minute urgent-care slot below. Future slots are available throughout the day.',
     ),
   ).toBeVisible()
+  await expect(form.locator('#appointment-urgent-reason')).toBeVisible()
 
   await expect(
     form.getByText('Morning · 10:00 AM - 3:00 PM', { exact: true }),
@@ -377,7 +377,7 @@ test('Sunday appointment requires an urgency reason', async ({
   const form = await openAppointmentForm(page)
   await selectPatient(page, form)
   await chooseDate(form, SUNDAY)
-  await form.locator('#appointment-form-time').fill('11:00')
+  await form.getByRole('button', { name: '11:00 AM' }).click()
 
   await book(form)
 
@@ -396,7 +396,7 @@ test('Sunday urgent appointment can be booked with a flexible time', async ({
   const form = await openAppointmentForm(page)
   await selectPatient(page, form)
   await chooseDate(form, SUNDAY)
-  await form.locator('#appointment-form-time').fill('11:00')
+  await form.getByRole('button', { name: '11:00 AM' }).click()
   await form.locator('#appointment-urgent-reason').fill('Severe tooth pain')
 
   await book(form)

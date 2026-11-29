@@ -8,6 +8,13 @@ type AppFixtures = {
 }
 
 export const test = base.extend<AppFixtures>({
+  page: async ({ page }, register) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem('joshi-dental-clinic-demo-session', 'djoe')
+    })
+    await register(page)
+  },
+
   gotoRoute: async ({ page }, register) => {
     await register(async (route: string) => {
       const normalizedRoute = route.replace(/^\/+/, '')
