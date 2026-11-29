@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { jsPDF } from 'jspdf'
+import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
@@ -968,7 +969,7 @@ async function createPatientPdf(
   return filename
 }
 
-export function PatientsPage() {
+export function PatientsPage({ role }: { role: ClinicRole | null }) {
   const navigate = useNavigate()
 
   const [patients, setPatients] =
@@ -1456,6 +1457,24 @@ export function PatientsPage() {
   function deletePatient(
     id: string,
   ) {
+    if (role === 'doctor') {
+      const patient = patients.find((record) => record.id === id)
+      if (!patient) return
+
+      navigate('/helpdesk', {
+        state: {
+          ticketDraft: {
+            category: 'data_deletion',
+            priority: 'normal',
+            subject: 'Patient record deletion request',
+            description: `Please review patient record ${patient.patientNumber || patient.id} and advise on the approved deletion process.`,
+            patientRecordKey: patient.id,
+          },
+        },
+      })
+      return
+    }
+
     if (
       hasLinkedPatientRecords(
         id,
@@ -1902,7 +1921,7 @@ export function PatientsPage() {
                             }
                             className="text-sm font-medium text-clinic-clay hover:underline"
                           >
-                            Delete
+                            {role === 'doctor' ? 'Request deletion' : 'Delete'}
                           </button>
                         </td>
                       </tr>

@@ -9,7 +9,9 @@ import { ReportsPage } from './features/reports/ReportsPage'
 import { ExpensesPage } from './features/expenses/ExpensesPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
+import { HelpdeskPage } from './features/helpdesk/HelpdeskPage'
 import { ClinicDataSyncGate } from './lib/clinicDataSync'
+import type { ClinicRole } from './lib/clinicAuthTypes'
 import { useClinicAuth } from './lib/useClinicAuth'
 import { clearLocalClinicData } from './lib/localClinicData'
 import { supabaseConfigured } from './lib/supabase'
@@ -365,7 +367,7 @@ function App() {
         clinicId={membership.clinicId}
         onSignOut={signOut}
       >
-        <ClinicApp onSignOut={signOut} />
+        <ClinicApp role={membership.role} onSignOut={signOut} />
       </ClinicDataSyncGate>
     )
   }
@@ -376,7 +378,7 @@ function App() {
     return <Navigate to="/dashboard" replace />
   }
 
-  return <ClinicApp demoMode onSignOut={signOut} />
+  return <ClinicApp demoMode role={null} onSignOut={signOut} />
 }
 
 function AccessMessage({
@@ -430,19 +432,21 @@ function AccessMessage({
 
 function ClinicApp({
   demoMode = false,
+  role,
   onSignOut,
 }: {
   demoMode?: boolean
+  role: ClinicRole | null
   onSignOut?: () => Promise<void>
 }) {
   return (
     <div className="min-h-screen bg-clinic-paper text-clinic-ink">
-      <Sidebar />
+      <Sidebar role={role} />
 
       <main className="lg:pl-64">
         <Header demoMode={demoMode} onSignOut={onSignOut} />
 
-        <MobileNavigation />
+        <MobileNavigation role={role} />
 
         <div className="mx-auto max-w-7xl px-5 py-8 md:px-8">
           {demoMode && (
@@ -480,7 +484,7 @@ function ClinicApp({
 
             <Route
               path="/patients"
-              element={<PatientsPage />}
+              element={<PatientsPage role={role} />}
             />
 
             <Route
@@ -519,6 +523,11 @@ function ClinicApp({
             />
 
             <Route
+              path="/helpdesk"
+              element={role ? <HelpdeskPage /> : <Navigate to="/dashboard" replace />}
+            />
+
+            <Route
               path="*"
               element={<Navigate to="/dashboard" replace />}
             />
@@ -529,7 +538,7 @@ function ClinicApp({
   )
 }
 
-function Sidebar() {
+function Sidebar({ role }: { role: ClinicRole | null }) {
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-clinic-line bg-white px-5 py-7 lg:block">
       <div className="mb-10">
@@ -588,6 +597,13 @@ function Sidebar() {
           to="/reports"
           label="Reports"
         />
+
+        {role && (
+          <NavigationItem
+            to="/helpdesk"
+            label="Helpdesk"
+          />
+        )}
       </nav>
     </aside>
   )
@@ -649,7 +665,7 @@ function Header({
   )
 }
 
-function MobileNavigation() {
+function MobileNavigation({ role }: { role: ClinicRole | null }) {
   return (
     <nav
       aria-label="Mobile navigation"
@@ -694,6 +710,13 @@ function MobileNavigation() {
         to="/reports"
         label="Reports"
       />
+
+      {role && (
+        <NavigationItem
+          to="/helpdesk"
+          label="Helpdesk"
+        />
+      )}
     </nav>
   )
 }

@@ -2,7 +2,7 @@
 
 Clinic management app built with React, TypeScript, Vite, and a PWA frontend.
 It covers patients, appointments, treatments, billing, inventory, expenses,
-and reports.
+reports, and clinic support tickets.
 
 ## Run locally
 
@@ -33,11 +33,20 @@ in `supabase/migrations/20261128000000_clinic_data_and_access.sql`. This is a
 backend foundation. The app now has a Supabase email/password sign-in page and
 checks the signed-in user's clinic membership and role.
 
+Helpdesk tickets, replies, and status history use separate tables defined in
+`supabase/migrations/20261129000000_helpdesk_tickets.sql`. Doctors can create
+tickets and read/reply to their own; admins can read and manage all clinic
+tickets. A doctor's patient-deletion action opens a prefilled support request;
+submitting it does not delete data.
+
 ### Prepare a Supabase project
 
 1. Create a Supabase project and choose a region appropriate for the clinic.
    Confirm the provider's current data-location, backup, and free-plan terms.
-2. Apply the migration above in the Supabase SQL Editor.
+2. Apply `20261128000000_clinic_data_and_access.sql`, then
+   `20261129000000_helpdesk_tickets.sql`, in that order in the Supabase SQL
+   Editor. Apply the helpdesk migration before deploying a build that includes
+   the Helpdesk page.
 3. Disable public sign-up. Create the named admin and doctor accounts from the
    Supabase dashboard.
 4. Assign membership from the SQL Editor, replacing the example emails:
@@ -67,7 +76,11 @@ checks the signed-in user's clinic membership and role.
 The database permits admins to manage memberships and clinic records.
 Doctors can read, create, and update the app's configured record collections,
 but cannot delete records or manage memberships. Database changes are audited
-without copying the record contents into the audit log.
+without copying the record contents into the audit log. Admins can update
+ticket status and priority; doctors cannot change ticket ownership, status, or
+priority. The helpdesk does not provide a patient-record deletion override:
+admins must review and handle such requests through the clinic's approved
+process.
 
 ### Deploy the PWA to GitHub Pages
 
@@ -98,6 +111,10 @@ live updates are not pushed to other already-open devices. Record updates use
 the database's `updated_at` value to detect conflicting edits. A sync error is
 shown in the app and can be retried. Database row-level security remains the
 authority for access: doctors cannot delete records or manage memberships.
+
+Doctors who request patient deletion are routed to Helpdesk to submit a ticket.
+The request is reviewed by an admin and does not automatically alter or delete
+patient, appointment, treatment, or invoice records.
 
 This first sync implementation has not been validated for production use.
 Do not enter real patient data until access roles, conflicts, backup/restore,
