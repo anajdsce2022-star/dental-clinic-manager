@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import type { Page } from '@playwright/test'
 
 const STORAGE_KEYS = [
   'joshi-dental-clinic-patients',
@@ -6,6 +7,7 @@ const STORAGE_KEYS = [
   'joshi-dental-clinic-treatments',
   'joshi-dental-clinic-invoices',
   'joshi-dental-clinic-inventory',
+  'joshi-dental-clinic-expenses',
 ]
 
 const ROUTES = [
@@ -15,10 +17,11 @@ const ROUTES = [
   { path: 'treatments', heading: 'Treatments' },
   { path: 'billing', heading: 'Billing' },
   { path: 'inventory', heading: 'Inventory' },
+  { path: 'expenses', heading: 'Clinic expenses' },
   { path: 'reports', heading: 'Reports' },
 ]
 
-async function corruptAllStorage(page: any) {
+async function corruptAllStorage(page: Page) {
   await page.evaluate((keys: string[]) => {
     for (const key of keys) {
       localStorage.setItem(key, '{this is not valid JSON')
@@ -27,7 +30,7 @@ async function corruptAllStorage(page: any) {
 }
 
 async function seedStorage(
-  page: any,
+  page: Page,
   data: Record<string, unknown>,
 ) {
   await page.evaluate((records: Record<string, unknown>) => {
@@ -110,6 +113,72 @@ test('patients page ignores malformed stored records instead of crashing', async
       exact: true,
     }),
   ).toBeVisible()
+})
+
+test('legacy patient records remain visible with their clinical notes', async ({
+  page,
+  gotoRoute,
+}) => {
+  await seedStorage(page, {
+    'joshi-dental-clinic-patients': [
+      {
+        id: 'legacy-patient',
+        name: 'Legacy Patient',
+        phone: '9876543210',
+        email: 'legacy@example.com',
+        dateOfBirth: '1990-01-01',
+        gender: 'Female',
+        address: 'Old Town',
+        emergencyContact: '',
+        bloodGroup: '',
+        allergies: 'Penicillin',
+        medicalNotes: 'Previous dental surgery',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  })
+
+  await gotoRoute('patients')
+  await page.getByRole('button', { name: 'Legacy Patient' }).click()
+
+  await expect(page.getByText('Penicillin', { exact: true })).toBeVisible()
+  await expect(page.getByText('Previous dental surgery', { exact: true })).toBeVisible()
+  await expect(page.getByText('Date of birth')).toBeVisible()
+})
+
+test('expenses page ignores malformed stored records', async ({
+  page,
+  gotoRoute,
+}) => {
+  await seedStorage(page, {
+    'joshi-dental-clinic-expenses': [
+      null,
+      42,
+      {
+        id: 'broken-expense',
+        date: 'not-a-date',
+        category: 'Unknown',
+        description: 'Broken record',
+        amount: '100',
+      },
+      {
+        id: 'valid-expense',
+        date: '2026-10-01',
+        category: 'Equipment',
+        labName: '',
+        description: 'Valid expense',
+        serviceOrProduct: 'Dental chair repair',
+        amount: 1250,
+        notes: '',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+  })
+
+  await gotoRoute('expenses')
+
+  await expect(page.getByText('Valid expense', { exact: true })).toBeVisible()
+  await expect(page.getByText('Broken record', { exact: true })).toHaveCount(0)
 })
 
 test('appointments page ignores malformed stored appointment records', async ({

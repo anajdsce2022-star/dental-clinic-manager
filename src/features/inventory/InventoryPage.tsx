@@ -14,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { persistClinicData } from '../../lib/clinicDataStorage'
 
 type InventoryItem = {
   id: string
@@ -687,7 +688,7 @@ function loadUsageRules(items: InventoryItem[]): TreatmentInventoryRules {
       }
     })
   })
-  try { localStorage.setItem(RULES_KEY, JSON.stringify(result)) } catch { /* best effort */ }
+  try { persistClinicData(RULES_KEY, JSON.stringify(result)) } catch { /* best effort */ }
   return result
 }
 
@@ -757,7 +758,7 @@ export function InventoryPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(ITEMS_KEY, JSON.stringify(items))
+      persistClinicData(ITEMS_KEY, JSON.stringify(items))
     } catch {
       window.setTimeout(() => setStorageError(true), 0)
     }
@@ -765,7 +766,7 @@ export function InventoryPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(history))
+      persistClinicData(HISTORY_KEY, JSON.stringify(history))
     } catch {
       window.setTimeout(() => setStorageError(true), 0)
     }
@@ -773,7 +774,7 @@ export function InventoryPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(INVENTORY_CATALOGUE_KEY, JSON.stringify(inventoryCatalogue))
+      persistClinicData(INVENTORY_CATALOGUE_KEY, JSON.stringify(inventoryCatalogue))
     } catch {
       window.setTimeout(() => setStorageError(true), 0)
     }
@@ -781,12 +782,12 @@ export function InventoryPage() {
 
 
   useEffect(() => {
-    try { localStorage.setItem(RULES_KEY, JSON.stringify(usageRules)) } catch { setStorageError(true) }
+    try {
+      persistClinicData(RULES_KEY, JSON.stringify(usageRules))
+    } catch {
+      window.setTimeout(() => setStorageError(true), 0)
+    }
   }, [usageRules])
-
-  useEffect(() => {
-    setRuleDraft(usageRules[selectedTreatmentForRules] || [])
-  }, [selectedTreatmentForRules, usageRules, showUsageRules])
 
   useEffect(() => {
     try {
@@ -919,7 +920,11 @@ export function InventoryPage() {
     const catalogue = loadTreatmentCatalogue()
     setTreatmentCatalogue(catalogue)
     const preferred = catalogue.find((item) => item.name === 'Dental filling — GIC') || catalogue[0]
-    if (preferred) setSelectedTreatmentForRules((current) => catalogue.some((item) => item.name === current) ? current : preferred.name)
+    const selected = preferred && !catalogue.some((item) => item.name === selectedTreatmentForRules)
+      ? preferred.name
+      : selectedTreatmentForRules
+    setSelectedTreatmentForRules(selected)
+    setRuleDraft(usageRules[selected] || [])
     setShowUsageRules(true)
   }
 
@@ -2630,7 +2635,15 @@ export function InventoryPage() {
             className="space-y-5"
           >
             <Field label="Treatment" required>
-              <select value={selectedTreatmentForRules} onChange={(event) => setSelectedTreatmentForRules(event.target.value)} className="input-field">
+              <select
+                value={selectedTreatmentForRules}
+                onChange={(event) => {
+                  const selected = event.target.value
+                  setSelectedTreatmentForRules(selected)
+                  setRuleDraft(usageRules[selected] || [])
+                }}
+                className="input-field"
+              >
                 {treatmentCatalogue.map((treatment) => <option key={treatment.id} value={treatment.name}>{treatment.name}</option>)}
               </select>
             </Field>

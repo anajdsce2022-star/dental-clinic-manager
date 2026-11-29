@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures'
+import type { Page, Locator } from '@playwright/test'
 
 const validPatient = {
   name: 'Validation Test Patient',
@@ -7,19 +8,17 @@ const validPatient = {
   dateOfBirth: '1990-05-12',
 }
 
-async function openPatientForm(page: any) {
+async function openPatientForm(page: Page) {
   await page.getByRole('button', { name: '+ New patient' }).click()
   return page.locator('form').last()
 }
 
-async function fillValidPatient(page: any) {
+async function fillValidPatient(page: Page): Promise<Locator> {
   const form = await openPatientForm(page)
-  const inputs = form.locator('input')
-
-  await inputs.nth(0).fill(validPatient.name)
-  await inputs.nth(1).fill(validPatient.phone)
-  await inputs.nth(2).fill(validPatient.email)
-  await inputs.nth(3).fill(validPatient.dateOfBirth)
+  await form.getByRole('textbox', { name: 'Full name' }).fill(validPatient.name)
+  await form.getByRole('textbox', { name: 'Mobile number' }).fill(validPatient.phone)
+  await form.getByRole('textbox', { name: 'Email' }).fill(validPatient.email)
+  await form.locator('input[type="date"]').fill(validPatient.dateOfBirth)
   await form.locator('select').first().selectOption('Female')
 
   return form
@@ -32,7 +31,7 @@ test.beforeEach(async ({ resetClinicData, gotoRoute }) => {
 
 test('mobile number rejects invalid lengths', async ({ page }) => {
   const form = await fillValidPatient(page)
-  const mobile = form.locator('input').nth(1)
+  const mobile = form.getByRole('textbox', { name: 'Mobile number' })
 
   await mobile.fill('987654321')
   await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -56,7 +55,7 @@ test('mobile number rejects letters, e, symbols and decimal values', async ({ pa
 
   for (const value of invalidValues) {
     const form = await fillValidPatient(page)
-    const mobile = form.locator('input').nth(1)
+    const mobile = form.getByRole('textbox', { name: 'Mobile number' })
 
     await mobile.fill(value)
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -87,7 +86,7 @@ test('email rejects malformed values', async ({ page }) => {
 
   for (const email of invalidEmails) {
     const form = await fillValidPatient(page)
-    const emailInput = form.locator('input').nth(2)
+    const emailInput = form.getByRole('textbox', { name: 'Email' })
 
     await emailInput.fill(email)
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
@@ -101,7 +100,7 @@ test('email rejects malformed values', async ({ page }) => {
 test('valid non-Gmail email can be saved', async ({ page }) => {
   const form = await fillValidPatient(page)
 
-  await form.locator('input').nth(2).fill('patient@clinic.org')
+  await form.getByRole('textbox', { name: 'Email' }).fill('patient@clinic.org')
 
   await form.getByRole('button', { name: 'Add patient', exact: true }).click()
 
@@ -116,13 +115,13 @@ test('date of birth rejects future and unrealistic dates', async ({ page }) => {
 
   for (const date of invalidDates) {
     const form = await fillValidPatient(page)
-    const dob = form.locator('input').nth(3)
+    const dob = form.locator('input[type="date"]')
 
     await dob.fill(date)
     await form.getByRole('button', { name: 'Add patient', exact: true }).click()
 
     await expect(
-      page.getByText(/valid date of birth|future/i),
+      page.getByText(/date of birth.*future|valid date of birth/i),
     ).toBeVisible()
 
     await page.getByRole('button', { name: 'Cancel' }).click()

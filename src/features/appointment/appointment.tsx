@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMemo, useState } from 'react'
 import { CalendarDays, CalendarClock, Clock, Search, X } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
 type AppointmentStatus =
@@ -557,7 +558,7 @@ export function AppointmentsPage() {
 
   const saveAppointments = (updatedAppointments: Appointment[]) => {
     setAppointments(updatedAppointments)
-    localStorage.setItem(
+    persistClinicData(
       APPOINTMENTS_STORAGE_KEY,
       JSON.stringify(updatedAppointments),
     )
@@ -817,7 +818,7 @@ export function AppointmentsPage() {
 
     if (!patient.patientNumber) {
       setPatients(updatedPatients)
-      localStorage.setItem(PATIENTS_STORAGE_KEY, JSON.stringify(updatedPatients))
+      persistClinicData(PATIENTS_STORAGE_KEY, JSON.stringify(updatedPatients))
     }
 
     const appointment: Appointment = {

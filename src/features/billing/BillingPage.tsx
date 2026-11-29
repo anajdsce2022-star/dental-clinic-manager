@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { FormEvent } from 'react'
 import { jsPDF } from 'jspdf'
+import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
 type Patient = {
@@ -507,75 +508,75 @@ export function BillingPage() {
   }, [])
 
   useEffect(() => {
-    const patientIdParam = searchParams.get('patientId')
-    const treatmentId = searchParams.get('treatmentId')
+    const timer = window.setTimeout(() => {
+      const patientIdParam = searchParams.get('patientId')
+      const treatmentId = searchParams.get('treatmentId')
 
-    // Billing can be opened from Patients with only patientId, or from
-    // Treatments with both patientId and treatmentId.
-    if (!patientIdParam && !treatmentId) return
+      // Billing can be opened from Patients with only patientId, or from
+      // Treatments with both patientId and treatmentId.
+      if (!patientIdParam && !treatmentId) return
 
-    // IMPORTANT:
-    // When Treatment navigates to Billing in the same browser tab, React's
-    // Billing state can still contain the older treatments array. A browser
-    // "storage" event is NOT fired in the same document that changed
-    // localStorage. Therefore, read localStorage directly here and use that
-    // fresh snapshot for the deep-link lookup.
-    const freshPatients = loadPatients()
-    const freshTreatments = loadTreatments()
+      // A same-tab navigation does not emit a storage event, so use the
+      // current localStorage snapshot for the deep-link lookup.
+      const freshPatients = loadPatients()
+      const freshTreatments = loadTreatments()
 
-    setPatients(freshPatients)
-    setTreatments(freshTreatments)
+      setPatients(freshPatients)
+      setTreatments(freshTreatments)
 
-    const treatment = treatmentId
-      ? freshTreatments.find(
-          (item) =>
-            item.id === treatmentId &&
-            item.status !== 'Cancelled',
+      const treatment = treatmentId
+        ? freshTreatments.find(
+            (item) =>
+              item.id === treatmentId &&
+              item.status !== 'Cancelled',
+          )
+        : undefined
+
+      if (treatmentId && !treatment) {
+        setFormError(
+          'The selected treatment could not be loaded into Billing. Please choose the treatment manually.',
         )
-      : undefined
+        setEditingInvoiceId(null)
+        setForm({
+          ...emptyForm,
+          patientId: patientIdParam ?? '',
+        })
+        setShowForm(true)
+        setSearchParams({}, { replace: true })
+        return
+      }
 
-    if (treatmentId && !treatment) {
-      setFormError(
-        'The selected treatment could not be loaded into Billing. Please choose the treatment manually.',
-      )
+      const patientId = treatment?.patientId ?? patientIdParam
+      if (!patientId) return
+
+      const patient = freshPatients.find((item) => item.id === patientId)
+      if (!patient) {
+        setFormError('The selected patient could not be loaded into Billing.')
+        setShowForm(true)
+        setSearchParams({}, { replace: true })
+        return
+      }
+
       setEditingInvoiceId(null)
       setForm({
         ...emptyForm,
-        patientId: patientIdParam ?? '',
+        patientId: patient.id,
+        treatmentId: treatment?.id ?? '',
+        description: treatment?.treatmentName ?? '',
+        quantity: '1',
+        // Treatment cost is the starting amount, NOT a locked amount.
+        amount: treatment ? String(treatment.cost) : '0',
       })
+      setFormError('')
       setShowForm(true)
       setSearchParams({}, { replace: true })
-      return
-    }
+    }, 0)
 
-    const patientId = treatment?.patientId ?? patientIdParam
-    if (!patientId) return
-
-    const patient = freshPatients.find((item) => item.id === patientId)
-    if (!patient) {
-      setFormError('The selected patient could not be loaded into Billing.')
-      setShowForm(true)
-      setSearchParams({}, { replace: true })
-      return
-    }
-
-    setEditingInvoiceId(null)
-    setForm({
-      ...emptyForm,
-      patientId: patient.id,
-      treatmentId: treatment?.id ?? '',
-      description: treatment?.treatmentName ?? '',
-      quantity: '1',
-      // Treatment cost is the starting amount, NOT a locked amount.
-      amount: treatment ? String(treatment.cost) : '0',
-    })
-    setFormError('')
-    setShowForm(true)
-    setSearchParams({}, { replace: true })
+    return () => window.clearTimeout(timer)
   }, [searchParams, setSearchParams])
 
   useEffect(() => {
-    localStorage.setItem(
+    persistClinicData(
       INVOICES_STORAGE_KEY,
       JSON.stringify(invoices),
     )

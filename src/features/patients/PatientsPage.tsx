@@ -1,20 +1,31 @@
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { jsPDF } from 'jspdf'
+import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
 type Patient = {
   id: string
   patientNumber?: string
   name: string
+  age: string
+  dateOfBirth?: string
   phone: string
   email: string
-  dateOfBirth: string
   gender: string
-  address: string
   emergencyContact: string
   bloodGroup: string
-  allergies: string
-  medicalNotes: string
+  allergies?: string
+  medicalNotes?: string
+
+  onExamination: string
+  treatmentAdvised: string
+  futureCharges: string
+  prescription: string
+  xrayNotes: string
+  rvgImage?: string
+
+  address: string
   createdAt: string
 }
 
@@ -24,18 +35,29 @@ type PatientAppointment = {
   patientName: string
   date: string
   time: string
-  status: 'Scheduled' | 'Under treatment' | 'Completed' | 'Cancelled' | 'No show'
+  status:
+    | 'Scheduled'
+    | 'Under treatment'
+    | 'Completed'
+    | 'Cancelled'
+    | 'No show'
 }
 
 const STORAGE_KEY = 'joshi-dental-clinic-patients'
-const APPOINTMENTS_STORAGE_KEY = 'joshi-dental-clinic-appointments'
+const APPOINTMENTS_STORAGE_KEY =
+  'joshi-dental-clinic-appointments'
+
 const PREPONEMENT_NUMBER = '7090763509'
 
 const MAX_NAME_LENGTH = 200
+const MAX_AGE_LENGTH = 3
 const MAX_EMAIL_LENGTH = 254
+const MAX_EXAMINATION_LENGTH = 5000
+const MAX_TREATMENT_LENGTH = 5000
+const MAX_FUTURE_CHARGES_LENGTH = 2000
+const MAX_PRESCRIPTION_LENGTH = 5000
+const MAX_XRAY_LENGTH = 5000
 const MAX_ADDRESS_LENGTH = 1000
-const MAX_ALLERGIES_LENGTH = 2000
-const MAX_MEDICAL_NOTES_LENGTH = 5000
 
 const LINKED_RECORD_KEYS = [
   APPOINTMENTS_STORAGE_KEY,
@@ -45,20 +67,31 @@ const LINKED_RECORD_KEYS = [
 
 const emptyPatient = {
   name: '',
+  age: '',
+  dateOfBirth: '',
   phone: '',
   email: '',
-  dateOfBirth: '',
   gender: '',
-  address: '',
   emergencyContact: '',
   bloodGroup: '',
-  allergies: '',
-  medicalNotes: '',
+
+  onExamination: '',
+  treatmentAdvised: '',
+  futureCharges: '',
+  prescription: '',
+  xrayNotes: '',
+  rvgImage: '',
+
+  address: '',
 }
 
 type PatientField = keyof typeof emptyPatient
+
 type FieldErrors = Partial<Record<PatientField, string>>
-type TouchedFields = Partial<Record<PatientField, boolean>>
+
+type TouchedFields = Partial<
+  Record<PatientField, boolean>
+>
 
 function loadPatients(): Patient[] {
   const saved = localStorage.getItem(STORAGE_KEY)
@@ -71,33 +104,119 @@ function loadPatients(): Patient[] {
     if (!Array.isArray(parsed)) return []
 
     const seenIds = new Set<string>()
+    const patients: Patient[] = []
 
-    return parsed.filter((patient): patient is Patient => {
-      if (!patient || typeof patient !== 'object') return false
+    for (const value of parsed) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        continue
+      }
 
-      const record = patient as Partial<Patient>
+      const record = value as Record<string, unknown>
+      const stringFields = [
+        'id',
+        'patientNumber',
+        'name',
+        'age',
+        'dateOfBirth',
+        'phone',
+        'email',
+        'gender',
+        'emergencyContact',
+        'bloodGroup',
+        'allergies',
+        'medicalNotes',
+        'onExamination',
+        'treatmentAdvised',
+        'futureCharges',
+        'prescription',
+        'xrayNotes',
+        'rvgImage',
+        'address',
+        'createdAt',
+      ]
 
-      if (typeof record.id !== 'string' || !record.id.trim()) return false
-      if (typeof record.name !== 'string') return false
-      if (typeof record.phone !== 'string') return false
-      if (typeof record.email !== 'string') return false
-      if (typeof record.dateOfBirth !== 'string') return false
-      if (typeof record.gender !== 'string') return false
-      if (typeof record.address !== 'string') return false
-      if (typeof record.emergencyContact !== 'string') return false
-      if (typeof record.bloodGroup !== 'string') return false
-      if (typeof record.allergies !== 'string') return false
-      if (typeof record.medicalNotes !== 'string') return false
-      if (typeof record.createdAt !== 'string') return false
+      if (
+        stringFields.some(
+          (field) =>
+            record[field] !== undefined &&
+            typeof record[field] !== 'string',
+        ) ||
+        typeof record.id !== 'string' ||
+        !record.id.trim() ||
+        typeof record.name !== 'string' ||
+        !record.name.trim()
+      ) {
+        continue
+      }
 
-      if (seenIds.has(record.id)) return false
+      const id = record.id
+      if (seenIds.has(id)) continue
+      seenIds.add(id)
 
-      seenIds.add(record.id)
-      return true
-    })
+      const dateOfBirth =
+        typeof record.dateOfBirth === 'string'
+          ? record.dateOfBirth
+          : undefined
+      const age =
+        typeof record.age === 'string' && record.age
+          ? record.age
+          : dateOfBirth
+            ? calculateAge(dateOfBirth)
+            : ''
+
+      patients.push({
+        id,
+        ...(typeof record.patientNumber === 'string'
+          ? { patientNumber: record.patientNumber }
+          : {}),
+        name: record.name,
+        age,
+        ...(dateOfBirth ? { dateOfBirth } : {}),
+        phone: stringValue(record.phone),
+        email: stringValue(record.email),
+        gender: stringValue(record.gender),
+        emergencyContact: stringValue(record.emergencyContact),
+        bloodGroup: stringValue(record.bloodGroup),
+        allergies: stringValue(record.allergies),
+        medicalNotes: stringValue(record.medicalNotes),
+        onExamination: stringValue(record.onExamination),
+        treatmentAdvised: stringValue(record.treatmentAdvised),
+        futureCharges: stringValue(record.futureCharges),
+        prescription: stringValue(record.prescription),
+        xrayNotes: stringValue(record.xrayNotes),
+        ...(typeof record.rvgImage === 'string'
+          ? { rvgImage: record.rvgImage }
+          : {}),
+        address: stringValue(record.address),
+        createdAt: stringValue(record.createdAt),
+      })
+    }
+
+    return patients
   } catch {
     return []
   }
+}
+
+function stringValue(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function calculateAge(dateOfBirth: string): string {
+  if (!isValidDateString(dateOfBirth)) return ''
+
+  const [year, month, day] = dateOfBirth.split('-').map(Number)
+  const today = new Date()
+  let age = today.getFullYear() - year
+
+  if (
+    today.getMonth() + 1 < month ||
+    (today.getMonth() + 1 === month && today.getDate() < day)
+  ) {
+    age -= 1
+  }
+
+  return age >= 0 && age <= 120 ? String(age) : ''
 }
 
 function isAppointmentStatus(
@@ -112,7 +231,9 @@ function isAppointmentStatus(
   )
 }
 
-function isValidDateString(value: unknown): value is string {
+function isValidDateString(
+  value: unknown,
+): value is string {
   if (
     typeof value !== 'string' ||
     !/^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -120,8 +241,15 @@ function isValidDateString(value: unknown): value is string {
     return false
   }
 
-  const [year, month, day] = value.split('-').map(Number)
-  const date = new Date(year, month - 1, day)
+  const [year, month, day] = value
+    .split('-')
+    .map(Number)
+
+  const date = new Date(
+    year,
+    month - 1,
+    day,
+  )
 
   return (
     date.getFullYear() === year &&
@@ -130,17 +258,44 @@ function isValidDateString(value: unknown): value is string {
   )
 }
 
-function isValidTimeString(value: unknown): value is string {
+function isValidTimeString(
+  value: unknown,
+): value is string {
   return (
     typeof value === 'string' &&
     /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)
   )
 }
 
+function generatePatientNumber(patients: Patient[]) {
+  const today = new Date()
+  const year = String(today.getFullYear()).slice(-2)
+  const month = String(today.getMonth() + 1).padStart(2, '0')
+  const day = String(today.getDate()).padStart(2, '0')
+  const datePrefix = `${year}${month}${day}`
+
+  const serials = patients
+    .map((patient) => patient.patientNumber)
+    .filter(
+      (patientNumber): patientNumber is string =>
+        typeof patientNumber === 'string' &&
+        patientNumber.startsWith(`${datePrefix}-`),
+    )
+    .map((patientNumber) =>
+      Number(patientNumber.slice(datePrefix.length + 1)),
+    )
+    .filter((serial) => Number.isInteger(serial) && serial > 0)
+
+  const nextSerial = serials.length > 0 ? Math.max(...serials) + 1 : 1
+
+  return `${datePrefix}-${String(nextSerial).padStart(2, '0')}`
+}
+
 function loadAppointments(): PatientAppointment[] {
-  const savedAppointments = localStorage.getItem(
-    APPOINTMENTS_STORAGE_KEY,
-  )
+  const savedAppointments =
+    localStorage.getItem(
+      APPOINTMENTS_STORAGE_KEY,
+    )
 
   if (!savedAppointments) return []
 
@@ -151,41 +306,61 @@ function loadAppointments(): PatientAppointment[] {
 
     const seenIds = new Set<string>()
 
-    return parsed.filter((appointment): appointment is PatientAppointment => {
-      if (!appointment || typeof appointment !== 'object') return false
+    return parsed.filter(
+      (appointment): appointment is PatientAppointment => {
+        if (
+          !appointment ||
+          typeof appointment !== 'object'
+        ) {
+          return false
+        }
 
-      const record = appointment as Partial<PatientAppointment>
+        const record =
+          appointment as Partial<PatientAppointment>
 
-      if (
-        typeof record.id !== 'string' ||
-        !record.id.trim()
-      ) {
-        return false
-      }
+        if (
+          typeof record.id !== 'string' ||
+          !record.id.trim()
+        ) {
+          return false
+        }
 
-      if (
-        typeof record.patientId !== 'string' ||
-        !record.patientId.trim()
-      ) {
-        return false
-      }
+        if (
+          typeof record.patientId !== 'string' ||
+          !record.patientId.trim()
+        ) {
+          return false
+        }
 
-      if (typeof record.patientName !== 'string') return false
-      if (!isValidDateString(record.date)) return false
-      if (!isValidTimeString(record.time)) return false
+        if (
+          typeof record.patientName !== 'string'
+        ) {
+          return false
+        }
 
-      if (
-        typeof record.status !== 'string' ||
-        !isAppointmentStatus(record.status)
-      ) {
-        return false
-      }
+        if (!isValidDateString(record.date)) {
+          return false
+        }
 
-      if (seenIds.has(record.id)) return false
+        if (!isValidTimeString(record.time)) {
+          return false
+        }
 
-      seenIds.add(record.id)
-      return true
-    })
+        if (
+          !isAppointmentStatus(record.status)
+        ) {
+          return false
+        }
+
+        if (seenIds.has(record.id)) {
+          return false
+        }
+
+        seenIds.add(record.id)
+
+        return true
+      },
+    )
   } catch {
     return []
   }
@@ -205,7 +380,7 @@ function updateLinkedPatientNames(
 
       if (!Array.isArray(records)) return
 
-      localStorage.setItem(
+      persistClinicData(
         key,
         JSON.stringify(
           records.map((record) =>
@@ -219,21 +394,27 @@ function updateLinkedPatientNames(
         ),
       )
     } catch {
-      // Keep the patient edit available if a related dataset is malformed.
+      // Keep patient editing available if linked data is malformed.
     }
   })
 }
 
-function hasLinkedPatientRecords(patientId: string) {
+function hasLinkedPatientRecords(
+  patientId: string,
+) {
   return LINKED_RECORD_KEYS.some((key) => {
     try {
       const saved = localStorage.getItem(key)
-      const records = saved ? JSON.parse(saved) : []
+
+      const records = saved
+        ? JSON.parse(saved)
+        : []
 
       return (
         Array.isArray(records) &&
         records.some(
-          (record) => record?.patientId === patientId,
+          (record) =>
+            record?.patientId === patientId,
         )
       )
     } catch {
@@ -242,37 +423,18 @@ function hasLinkedPatientRecords(patientId: string) {
   })
 }
 
-function getAge(dateOfBirth: string) {
-  if (!isValidDateString(dateOfBirth)) {
-    return null
-  }
-
-  const birthDate = new Date(`${dateOfBirth}T00:00:00`)
-  const today = new Date()
-
-  let age =
-    today.getFullYear() - birthDate.getFullYear()
-
-  const birthdayHasPassed =
-    today.getMonth() > birthDate.getMonth() ||
-    (
-      today.getMonth() === birthDate.getMonth() &&
-      today.getDate() >= birthDate.getDate()
-    )
-
-  if (!birthdayHasPassed) {
-    age -= 1
-  }
-
-  return age >= 0 ? age : null
-}
-
 function getToday() {
   const today = new Date()
 
   const year = today.getFullYear()
-  const month = String(today.getMonth() + 1).padStart(2, '0')
-  const day = String(today.getDate()).padStart(2, '0')
+
+  const month = String(
+    today.getMonth() + 1,
+  ).padStart(2, '0')
+
+  const day = String(
+    today.getDate(),
+  ).padStart(2, '0')
 
   return `${year}-${month}-${day}`
 }
@@ -284,31 +446,33 @@ function isValidEmail(value: string) {
 }
 
 function formatDate(date: string) {
-  return new Date(`${date}T00:00:00`).toLocaleDateString(
-    'en-IN',
-    {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    },
-  )
+  return new Date(
+    `${date}T00:00:00`,
+  ).toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
 }
 
 function findExistingPatient(
   patients: Patient[],
   name: string,
   phone: string,
-  email: string,
 ) {
-  const normalizedName = name.trim().toLowerCase()
-  const normalizedPhone = phone.trim()
-  const normalizedEmail = email.trim().toLowerCase()
+  const normalizedName =
+    name.trim().toLowerCase()
+
+  const normalizedPhone =
+    phone.trim()
 
   return patients.find(
     (patient) =>
-      patient.name.trim().toLowerCase() === normalizedName &&
-      patient.phone.trim() === normalizedPhone &&
-      patient.email.trim().toLowerCase() === normalizedEmail,
+        patient.name
+          .trim()
+          .toLowerCase() === normalizedName &&
+        normalizedPhone !== '' &&
+        patient.phone.trim() === normalizedPhone,
   )
 }
 
@@ -320,83 +484,166 @@ function validateField(
 
   switch (field) {
     case 'name':
-      if (!trimmed) return 'Full name is required.'
+      if (!trimmed) {
+        return 'Full name is required.'
+      }
+
       if (value.length > MAX_NAME_LENGTH) {
         return `Name cannot exceed ${MAX_NAME_LENGTH} characters.`
       }
-      if (!/^[\p{L}\p{M}\s.'-]*$/u.test(value)) {
+
+      if (
+        !/^[\p{L}\p{M}\s.'-]*$/u.test(value)
+      ) {
         return 'Name can contain letters, spaces, apostrophes, dots, and hyphens only.'
       }
+
       return ''
 
+    case 'age':
+      return ''
+
+    case 'dateOfBirth':
+      {
+        if (!trimmed) return 'Date of birth is required.'
+
+        if (!isValidDateString(trimmed)) {
+          return 'Enter a valid date of birth.'
+        }
+
+        const today = new Date()
+        const todayString = `${today.getFullYear()}-${String(
+          today.getMonth() + 1,
+        ).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+
+        if (trimmed > todayString) {
+          return 'Date of birth cannot be in the future.'
+        }
+
+        const [dobYear] = trimmed.split('-').map(Number)
+        if (dobYear < 1900) {
+          return 'Enter a valid date of birth.'
+        }
+
+        return ''
+      }
+
     case 'phone':
-      if (!trimmed) return 'Mobile number is required.'
+      if (!trimmed) return ''
+
       if (!/^\d*$/.test(value)) {
-        return 'Mobile number can contain digits only.'
+        return 'Enter a valid mobile number; digits only.'
       }
+
       if (value.length !== 10) {
-        return 'Mobile number must contain exactly 10 digits.'
+        return 'Enter a valid mobile number with exactly 10 digits.'
       }
+
       if (!/^[6-9]/.test(value)) {
-        return 'Mobile number must start with 6, 7, 8, or 9.'
+        return 'Enter a valid mobile number starting with 6, 7, 8, or 9.'
       }
+
       return ''
 
     case 'email':
       if (!trimmed) return ''
+
       if (value.length > MAX_EMAIL_LENGTH) {
         return `Email cannot exceed ${MAX_EMAIL_LENGTH} characters.`
       }
+
       if (!isValidEmail(value)) {
         return 'Enter a valid email address.'
       }
-      return ''
 
-    case 'dateOfBirth':
-      if (!trimmed) return 'Date of birth is required.'
-      if (!isValidDateString(value)) {
-        return 'Enter a valid date.'
-      }
-      if (value > getToday()) {
-        return 'Date of birth cannot be in the future.'
-      }
       return ''
 
     case 'gender':
-      return trimmed ? '' : 'Please select a gender.'
+      return trimmed
+        ? ''
+        : 'Please select a gender.'
 
     case 'emergencyContact':
       if (!trimmed) return ''
+
       if (!/^\d*$/.test(value)) {
         return 'Emergency contact can contain digits only.'
       }
+
       if (value.length !== 10) {
         return 'Emergency contact must contain exactly 10 digits.'
       }
+
       if (!/^[6-9]/.test(value)) {
         return 'Emergency contact must start with 6, 7, 8, or 9.'
       }
+
       return ''
 
     case 'bloodGroup':
       return ''
 
+    case 'onExamination':
+      if (
+        value.length >
+        MAX_EXAMINATION_LENGTH
+      ) {
+        return `On examination cannot exceed ${MAX_EXAMINATION_LENGTH} characters.`
+      }
+
+      return ''
+
+    case 'treatmentAdvised':
+      if (
+        value.length >
+        MAX_TREATMENT_LENGTH
+      ) {
+        return `Treatment advised cannot exceed ${MAX_TREATMENT_LENGTH} characters.`
+      }
+
+      return ''
+
+    case 'futureCharges':
+      if (
+        value.length >
+        MAX_FUTURE_CHARGES_LENGTH
+      ) {
+        return `Future charges cannot exceed ${MAX_FUTURE_CHARGES_LENGTH} characters.`
+      }
+
+      return ''
+
+    case 'prescription':
+      if (
+        value.length >
+        MAX_PRESCRIPTION_LENGTH
+      ) {
+        return `Prescription cannot exceed ${MAX_PRESCRIPTION_LENGTH} characters.`
+      }
+
+      return ''
+
+    case 'xrayNotes':
+      if (
+        value.length >
+        MAX_XRAY_LENGTH
+      ) {
+        return `X-ray / RVG notes cannot exceed ${MAX_XRAY_LENGTH} characters.`
+      }
+
+      return ''
+
+    case 'rvgImage':
+      return ''
+
     case 'address':
-      if (value.length > MAX_ADDRESS_LENGTH) {
+      if (
+        value.length >
+        MAX_ADDRESS_LENGTH
+      ) {
         return `Address cannot exceed ${MAX_ADDRESS_LENGTH} characters.`
       }
-      return ''
 
-    case 'allergies':
-      if (value.length > MAX_ALLERGIES_LENGTH) {
-        return `Allergies cannot exceed ${MAX_ALLERGIES_LENGTH} characters.`
-      }
-      return ''
-
-    case 'medicalNotes':
-      if (value.length > MAX_MEDICAL_NOTES_LENGTH) {
-        return `Medical notes cannot exceed ${MAX_MEDICAL_NOTES_LENGTH} characters.`
-      }
       return ''
 
     default:
@@ -404,81 +651,497 @@ function validateField(
   }
 }
 
+function sanitizePhone(
+  phone: string,
+) {
+  const digits = phone.replace(/\D/g, '')
+
+  if (digits.length === 10) {
+    return `91${digits}`
+  }
+
+  if (
+    digits.length === 12 &&
+    digits.startsWith('91')
+  ) {
+    return digits
+  }
+
+  return ''
+}
+
+function imageDataUrlToImage(
+  dataUrl: string,
+): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+
+    image.onload = () => resolve(image)
+
+    image.onerror = () =>
+      reject(
+        new Error('Unable to load RVG image.'),
+      )
+
+    image.src = dataUrl
+  })
+}
+
+async function createPatientPdf(
+  patient: Patient,
+) {
+  const pdf = new jsPDF()
+
+  const left = 18
+
+  let y = 20
+
+  pdf.setFontSize(20)
+  pdf.setFont('helvetica', 'bold')
+  pdf.text(
+    'Joshi Dental Clinic',
+    left,
+    y,
+  )
+
+  y += 10
+
+  pdf.setFontSize(13)
+  pdf.setFont('helvetica', 'normal')
+  pdf.text(
+    'Patient Clinical Report',
+    left,
+    y,
+  )
+
+  y += 12
+
+  pdf.setDrawColor(210, 210, 210)
+
+  pdf.line(
+    left,
+    y,
+    192,
+    y,
+  )
+
+  y += 10
+
+  pdf.setFontSize(10)
+
+  const addLine = (
+    label: string,
+    value: string,
+  ) => {
+    pdf.setFont('helvetica', 'bold')
+
+    pdf.text(
+      `${label}:`,
+      left,
+      y,
+    )
+
+    pdf.setFont('helvetica', 'normal')
+
+    const lines = pdf.splitTextToSize(
+      value || '—',
+      145,
+    )
+
+    pdf.text(
+      lines,
+      55,
+      y,
+    )
+
+    y +=
+      Math.max(
+        7,
+        lines.length * 5,
+      )
+  }
+
+  addLine(
+    'Patient ID',
+    patient.patientNumber ||
+      'Not assigned',
+  )
+
+  addLine(
+    'Name',
+    patient.name,
+  )
+
+  addLine(
+    'Age',
+    patient.age ? `${patient.age} years` : 'Not recorded',
+  )
+
+  addLine(
+    'Date of birth',
+    patient.dateOfBirth || 'Not recorded',
+  )
+
+  addLine(
+    'Gender',
+    patient.gender,
+  )
+
+  addLine(
+    'Mobile',
+    patient.phone || 'Not provided',
+  )
+
+  addLine(
+    'Email',
+    patient.email || 'Not provided',
+  )
+
+  addLine(
+    'Blood group',
+    patient.bloodGroup || 'Not recorded',
+  )
+
+  addLine(
+    'Emergency contact',
+    patient.emergencyContact ||
+      'Not provided',
+  )
+
+  y += 4
+
+  const addSection = (
+    title: string,
+    value: string,
+  ) => {
+    if (!value.trim()) return
+
+    if (y > 260) {
+      pdf.addPage()
+      y = 20
+    }
+
+    pdf.setFontSize(12)
+    pdf.setFont('helvetica', 'bold')
+    pdf.text(title, left, y)
+
+    y += 7
+
+    pdf.setFontSize(10)
+    pdf.setFont('helvetica', 'normal')
+
+    const lines = pdf.splitTextToSize(
+      value,
+      174,
+    )
+
+    pdf.text(
+      lines,
+      left,
+      y,
+    )
+
+    y +=
+      Math.max(
+        9,
+        lines.length * 5 + 4,
+      )
+  }
+
+  addSection(
+    'On examination',
+    patient.onExamination,
+  )
+
+  addSection(
+    'Allergies',
+    patient.allergies || '',
+  )
+
+  addSection(
+    'Previous medical notes',
+    patient.medicalNotes || '',
+  )
+
+  addSection(
+    'Treatment advised',
+    patient.treatmentAdvised,
+  )
+
+  addSection(
+    'Future charges',
+    patient.futureCharges,
+  )
+
+  addSection(
+    'Prescription',
+    patient.prescription,
+  )
+
+  addSection(
+    'X-ray / RVG notes',
+    patient.xrayNotes,
+  )
+
+  if (patient.address.trim()) {
+    addSection(
+      'Address',
+      patient.address,
+    )
+  }
+
+  if (patient.rvgImage) {
+    try {
+      if (y > 175) {
+        pdf.addPage()
+        y = 20
+      }
+
+      const image =
+        await imageDataUrlToImage(
+          patient.rvgImage,
+        )
+
+      const maxWidth = 174
+      const maxHeight = 105
+
+      const ratio =
+        image.width / image.height
+
+      let width = maxWidth
+      let height =
+        width / ratio
+
+      if (height > maxHeight) {
+        height = maxHeight
+        width =
+          height * ratio
+      }
+
+      pdf.setFontSize(12)
+      pdf.setFont('helvetica', 'bold')
+
+      pdf.text(
+        'Carestream RVG image',
+        left,
+        y,
+      )
+
+      y += 8
+
+      pdf.addImage(
+        patient.rvgImage,
+        'JPEG',
+        left,
+        y,
+        width,
+        height,
+      )
+    } catch {
+      // PDF remains usable if image cannot be embedded.
+    }
+  }
+
+  pdf.setFontSize(8)
+  pdf.setFont('helvetica', 'normal')
+
+  pdf.text(
+    `Generated on ${new Date().toLocaleString(
+      'en-IN',
+    )}`,
+    left,
+    287,
+  )
+
+  const safeName =
+    patient.name
+      .trim()
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-|-$/g, '') ||
+    'patient'
+
+  const filename =
+    `${safeName}-patient-report.pdf`
+
+  pdf.save(filename)
+
+  return filename
+}
+
 export function PatientsPage() {
   const navigate = useNavigate()
 
-  const [patients, setPatients] = useState<Patient[]>(loadPatients)
-  const [appointments] = useState<PatientAppointment[]>(loadAppointments)
-  const [search, setSearch] = useState('')
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [newPatientId, setNewPatientId] = useState<string | null>(null)
-  const [form, setForm] = useState(emptyPatient)
-  const [formError, setFormError] = useState('')
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
-  const [touched, setTouched] = useState<TouchedFields>({})
+  const [patients, setPatients] =
+    useState<Patient[]>(loadPatients)
 
-  function savePatients(nextPatients: Patient[]) {
+  const [appointments] =
+    useState<PatientAppointment[]>(
+      loadAppointments,
+    )
+
+  const [search, setSearch] =
+    useState('')
+
+  const [showForm, setShowForm] =
+    useState(false)
+
+  const [editingId, setEditingId] =
+    useState<string | null>(null)
+
+  const [newPatientId, setNewPatientId] =
+    useState<string | null>(null)
+
+  const [form, setForm] =
+    useState(emptyPatient)
+
+  const [formError, setFormError] =
+    useState('')
+
+  const [fieldErrors, setFieldErrors] =
+    useState<FieldErrors>({})
+
+  const [touched, setTouched] =
+    useState<TouchedFields>({})
+
+  const [selectedPatient, setSelectedPatient] =
+    useState<Patient | null>(null)
+
+  function savePatients(
+    nextPatients: Patient[],
+  ) {
     setPatients(nextPatients)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPatients))
+
+    persistClinicData(
+      STORAGE_KEY,
+      JSON.stringify(nextPatients),
+    )
   }
 
-  function updateField(field: PatientField, value: string) {
+  function updateField(
+    field: PatientField,
+    value: string,
+  ) {
     let nextValue = value
 
     if (field === 'name') {
-      const hadInvalidCharacters = /[^\p{L}\p{M}\s.'-]/u.test(value)
-      nextValue = value.replace(/[^\p{L}\p{M}\s.'-]/gu, '')
+      const hadInvalidCharacters =
+        /[^\p{L}\p{M}\s.'-]/u.test(
+          value,
+        )
+
+      nextValue = value.replace(
+        /[^\p{L}\p{M}\s.'-]/gu,
+        '',
+      )
 
       if (hadInvalidCharacters) {
         setFieldErrors((current) => ({
           ...current,
-          name: 'Name can contain letters, spaces, apostrophes, dots, and hyphens only.',
+          name:
+            'Name can contain letters, spaces, apostrophes, dots, and hyphens only.',
         }))
       }
     }
 
     if (
-      field === 'phone' ||
-      field === 'emergencyContact'
+      field === 'age'
     ) {
-      const hadInvalidCharacters = /\D/.test(value)
-      nextValue = value.replace(/\D/g, '').slice(0, 10)
-
-      if (hadInvalidCharacters) {
-        setFieldErrors((current) => ({
-          ...current,
-          [field]: 'Numbers only. Enter a 10-digit mobile number.',
-        }))
-      }
+      nextValue =
+        value
+          .replace(/\D/g, '')
+          .slice(
+            0,
+            MAX_AGE_LENGTH,
+          )
     }
 
     if (
       field === 'email' &&
-      value.length > MAX_EMAIL_LENGTH
+      value.length >
+        MAX_EMAIL_LENGTH
     ) {
-      nextValue = value.slice(0, MAX_EMAIL_LENGTH)
+      nextValue =
+        value.slice(
+          0,
+          MAX_EMAIL_LENGTH,
+        )
+    }
+
+    if (
+      field ===
+        'onExamination' &&
+      value.length >
+        MAX_EXAMINATION_LENGTH
+    ) {
+      nextValue =
+        value.slice(
+          0,
+          MAX_EXAMINATION_LENGTH,
+        )
+    }
+
+    if (
+      field ===
+        'treatmentAdvised' &&
+      value.length >
+        MAX_TREATMENT_LENGTH
+    ) {
+      nextValue =
+        value.slice(
+          0,
+          MAX_TREATMENT_LENGTH,
+        )
+    }
+
+    if (
+      field ===
+        'futureCharges' &&
+      value.length >
+        MAX_FUTURE_CHARGES_LENGTH
+    ) {
+      nextValue =
+        value.slice(
+          0,
+          MAX_FUTURE_CHARGES_LENGTH,
+        )
+    }
+
+    if (
+      field ===
+        'prescription' &&
+      value.length >
+        MAX_PRESCRIPTION_LENGTH
+    ) {
+      nextValue =
+        value.slice(
+          0,
+          MAX_PRESCRIPTION_LENGTH,
+        )
+    }
+
+    if (
+      field ===
+        'xrayNotes' &&
+      value.length >
+        MAX_XRAY_LENGTH
+    ) {
+      nextValue =
+        value.slice(
+          0,
+          MAX_XRAY_LENGTH,
+        )
     }
 
     if (
       field === 'address' &&
-      value.length > MAX_ADDRESS_LENGTH
+      value.length >
+        MAX_ADDRESS_LENGTH
     ) {
-      nextValue = value.slice(0, MAX_ADDRESS_LENGTH)
-    }
-
-    if (
-      field === 'allergies' &&
-      value.length > MAX_ALLERGIES_LENGTH
-    ) {
-      nextValue = value.slice(0, MAX_ALLERGIES_LENGTH)
-    }
-
-    if (
-      field === 'medicalNotes' &&
-      value.length > MAX_MEDICAL_NOTES_LENGTH
-    ) {
-      nextValue = value.slice(0, MAX_MEDICAL_NOTES_LENGTH)
+      nextValue =
+        value.slice(
+          0,
+          MAX_ADDRESS_LENGTH,
+        )
     }
 
     setForm((current) => ({
@@ -486,63 +1149,102 @@ export function PatientsPage() {
       [field]: nextValue,
     }))
 
-    if (touched[field] || nextValue !== value) {
-      setFieldErrors((current) => {
-        const nextError = validateField(field, nextValue)
+    if (
+      touched[field] ||
+      nextValue !== value
+    ) {
+      setFieldErrors(
+        (current) => {
+          const nextError =
+            validateField(
+              field,
+              nextValue,
+            )
 
-        if (!nextError) {
-          const next = { ...current }
-          delete next[field]
-          return next
-        }
+          if (!nextError) {
+            const next = {
+              ...current,
+            }
 
-        return {
-          ...current,
-          [field]: nextError,
-        }
-      })
+            delete next[field]
+
+            return next
+          }
+
+          return {
+            ...current,
+            [field]: nextError,
+          }
+        },
+      )
     }
 
     setFormError('')
   }
 
-  function handleFieldBlur(field: PatientField) {
+  function handleFieldBlur(
+    field: PatientField,
+  ) {
     setTouched((current) => ({
       ...current,
       [field]: true,
     }))
 
-    const error = validateField(field, form[field])
+    const error =
+      validateField(
+        field,
+        form[field],
+      )
 
-    setFieldErrors((current) => {
-      if (!error) {
-        const next = { ...current }
-        delete next[field]
-        return next
-      }
+    setFieldErrors(
+      (current) => {
+        if (!error) {
+          const next = {
+            ...current,
+          }
 
-      return {
-        ...current,
-        [field]: error,
-      }
-    })
-  }
+          delete next[field]
 
-  function validateAllFields() {
-    const nextErrors: FieldErrors = {}
+          return next
+        }
 
-    ;(Object.keys(emptyPatient) as PatientField[]).forEach(
-      (field) => {
-        const error = validateField(field, form[field])
-
-        if (error) {
-          nextErrors[field] = error
+        return {
+          ...current,
+          [field]: error,
         }
       },
     )
+  }
+
+  function validateAllFields() {
+    const nextErrors: FieldErrors =
+      {}
+
+    ;(
+      Object.keys(
+        emptyPatient,
+      ) as PatientField[]
+    ).forEach((field) => {
+      if (field === 'rvgImage') {
+        return
+      }
+
+      const error =
+        validateField(
+          field,
+          form[field],
+        )
+
+      if (error) {
+        nextErrors[field] =
+          error
+      }
+    })
 
     setTouched(
-      Object.keys(emptyPatient).reduce(
+      Object.keys(
+        emptyPatient,
+      ).reduce(
         (result, field) => ({
           ...result,
           [field]: true,
@@ -551,79 +1253,137 @@ export function PatientsPage() {
       ),
     )
 
-    setFieldErrors(nextErrors)
+    setFieldErrors(
+      nextErrors,
+    )
 
     return nextErrors
   }
 
-  function handleSubmit(event: FormEvent) {
+  function normalizedFormData() {
+    return {
+      ...form,
+      name: form.name.trim(),
+      dateOfBirth: form.dateOfBirth.trim(),
+      age: form.dateOfBirth
+        ? calculateAge(form.dateOfBirth)
+        : form.age.trim(),
+      phone: form.phone.trim(),
+      email:
+        form.email
+          .trim()
+          .toLowerCase(),
+      gender:
+        form.gender.trim(),
+      emergencyContact:
+        form.emergencyContact.trim(),
+      bloodGroup:
+        form.bloodGroup.trim(),
+
+      onExamination:
+        form.onExamination.trim(),
+
+      treatmentAdvised:
+        form.treatmentAdvised.trim(),
+
+      futureCharges:
+        form.futureCharges.trim(),
+
+      prescription:
+        form.prescription.trim(),
+
+      xrayNotes:
+        form.xrayNotes.trim(),
+
+      rvgImage:
+        form.rvgImage || '',
+
+      address:
+        form.address.trim(),
+    }
+  }
+
+  function handleSubmit(
+    event: FormEvent,
+  ) {
     event.preventDefault()
 
-    const errors = validateAllFields()
+    const errors =
+      validateAllFields()
 
-    if (Object.keys(errors).length > 0) {
-      setFormError('Please correct the highlighted fields before saving.')
+    if (
+      Object.keys(errors)
+        .length > 0
+    ) {
+      setFormError(
+        'Please correct the highlighted fields before saving.',
+      )
+
       return
     }
 
-    setFormError('')
-
-    const normalizedForm = {
-      ...form,
-      name: form.name.trim(),
-      phone: form.phone.trim(),
-      email: form.email.trim().toLowerCase(),
-      dateOfBirth: form.dateOfBirth.trim(),
-      gender: form.gender.trim(),
-      address: form.address.trim(),
-      emergencyContact: form.emergencyContact.trim(),
-      bloodGroup: form.bloodGroup.trim(),
-      allergies: form.allergies.trim(),
-      medicalNotes: form.medicalNotes.trim(),
-    }
+    const normalized =
+      normalizedFormData()
 
     if (editingId) {
-      const updated = patients.map((patient) =>
-        patient.id === editingId
-          ? {
-              ...patient,
-              ...normalizedForm,
-            }
-          : patient,
-      )
+      const updated =
+        patients.map(
+          (patient) =>
+            patient.id ===
+            editingId
+              ? {
+                  ...patient,
+                  ...normalized,
+                }
+              : patient,
+        )
 
       updateLinkedPatientNames(
         editingId,
-        normalizedForm.name,
+        normalized.name,
       )
 
       savePatients(updated)
+
       closeForm()
+
       return
     }
 
-    const existingPatient = findExistingPatient(
-      patients,
-      normalizedForm.name,
-      normalizedForm.phone,
-      normalizedForm.email,
-    )
+    const existingPatient =
+      findExistingPatient(
+        patients,
+        normalized.name,
+        normalized.phone,
+      )
 
     if (existingPatient) {
       setFormError(
-        `This patient already exists as ${existingPatient.patientNumber || 'an existing patient record'}. Use the existing patient record instead of creating a duplicate.`,
+        `This patient already exists as ${
+          existingPatient.patientNumber ||
+          'an existing patient record'
+        }. Use the existing patient record instead of creating a duplicate.`,
       )
+
       return
     }
 
     const newPatient: Patient = {
       id: crypto.randomUUID(),
-      ...normalizedForm,
-      createdAt: new Date().toISOString(),
+      patientNumber: generatePatientNumber(patients),
+      ...normalized,
+      createdAt:
+        new Date().toISOString(),
     }
 
-    savePatients([...patients, newPatient])
-    setNewPatientId(newPatient.id)
+    savePatients([
+      ...patients,
+      newPatient,
+    ])
+
+    setNewPatientId(
+      newPatient.id,
+    )
 
     closeForm()
   }
@@ -637,20 +1397,54 @@ export function PatientsPage() {
     setShowForm(true)
   }
 
-  function startEditPatient(patient: Patient) {
-    setEditingId(patient.id)
+  function startEditPatient(
+    patient: Patient,
+  ) {
+    setEditingId(
+      patient.id,
+    )
 
     setForm({
       name: patient.name,
+      age: patient.age,
+      dateOfBirth: patient.dateOfBirth || '',
       phone: patient.phone,
       email: patient.email,
-      dateOfBirth: patient.dateOfBirth,
       gender: patient.gender,
-      address: patient.address,
-      emergencyContact: patient.emergencyContact || '',
-      bloodGroup: patient.bloodGroup || '',
-      allergies: patient.allergies || '',
-      medicalNotes: patient.medicalNotes || '',
+      emergencyContact:
+        patient.emergencyContact ||
+        '',
+      bloodGroup:
+        patient.bloodGroup ||
+        '',
+
+      onExamination:
+        patient.onExamination ||
+        '',
+
+      treatmentAdvised:
+        patient.treatmentAdvised ||
+        '',
+
+      futureCharges:
+        patient.futureCharges ||
+        '',
+
+      prescription:
+        patient.prescription ||
+        '',
+
+      xrayNotes:
+        patient.xrayNotes ||
+        '',
+
+      rvgImage:
+        patient.rvgImage ||
+        '',
+
+      address:
+        patient.address ||
+        '',
     })
 
     setFormError('')
@@ -659,20 +1453,33 @@ export function PatientsPage() {
     setShowForm(true)
   }
 
-  function deletePatient(id: string) {
-    if (hasLinkedPatientRecords(id)) {
+  function deletePatient(
+    id: string,
+  ) {
+    if (
+      hasLinkedPatientRecords(
+        id,
+      )
+    ) {
       window.alert(
         'This patient cannot be deleted while appointments, treatments, or invoices are linked to the record.',
       )
+
       return
     }
 
-    const confirmed = window.confirm('Delete this patient record?')
+    const confirmed =
+      window.confirm(
+        'Delete this patient record?',
+      )
 
     if (!confirmed) return
 
     savePatients(
-      patients.filter((patient) => patient.id !== id),
+      patients.filter(
+        (patient) =>
+          patient.id !== id,
+      ),
     )
   }
 
@@ -689,18 +1496,25 @@ export function PatientsPage() {
     setNewPatientId(null)
   }
 
-  function getActiveAppointment(patientId: string) {
-    const today = getToday()
+  function getActiveAppointment(
+    patientId: string,
+  ) {
+    const today =
+      getToday()
 
     return appointments
       .filter(
         (appointment) =>
-          appointment.patientId === patientId &&
+          appointment.patientId ===
+            patientId &&
           (
-            appointment.status === 'Scheduled' ||
-            appointment.status === 'Under treatment'
+            appointment.status ===
+              'Scheduled' ||
+            appointment.status ===
+              'Under treatment'
           ) &&
-          appointment.date >= today,
+          appointment.date >=
+            today,
       )
       .sort(
         (a, b) =>
@@ -715,48 +1529,156 @@ export function PatientsPage() {
     appointment: PatientAppointment,
   ) {
     const patientId =
-      patient.patientNumber || 'your patient record'
+      patient.patientNumber ||
+      'your patient record'
 
     const message =
       `Joshi Dental Clinic: Would an earlier appointment be convenient for you? ` +
-      `Your current booking is ${formatDate(appointment.date)} at ${appointment.time}. ` +
+      `Your current booking is ${formatDate(
+        appointment.date,
+      )} at ${appointment.time}. ` +
       `Please call ${PREPONEMENT_NUMBER} if you are ready to reschedule. ` +
       `Patient ID: ${patientId}.`
 
-    return getWhatsAppUrl(patient.phone, message)
+    return getWhatsAppUrl(
+      patient.phone,
+      message,
+    )
   }
 
-  const filteredPatients = patients.filter((patient) => {
-    const query = search.trim().toLowerCase()
+  async function handleWhatsAppReport(patient: Patient) {
+    const phone = sanitizePhone(patient.phone)
 
-    const phoneQuery = search.replace(/\D/g, '')
+    if (!phone) return
 
-    return (
-      patient.name.toLowerCase().includes(query) ||
-      patient.email.toLowerCase().includes(query) ||
-      (
-        phoneQuery.length > 0 &&
-        patient.phone.replace(/\D/g, '').includes(phoneQuery)
+    try {
+      await createPatientPdf(patient)
+
+      const reportMessage =
+        `Joshi Dental Clinic patient report for ${patient.name}. ` +
+        `Patient ID: ${patient.patientNumber || 'Not assigned'}. ` +
+        `Please find attached PDF report of OPD.`
+
+      const whatsappUrl =
+        `https://wa.me/${phone}?text=${encodeURIComponent(reportMessage)}`
+
+      window.open(
+        whatsappUrl,
+        '_blank',
+        'noopener,noreferrer',
       )
+    } catch {
+      window.alert('Unable to prepare the WhatsApp report.')
+    }
+  }
+
+  function openPatientDetails(patient: Patient) {
+    setSelectedPatient(patient)
+  }
+
+  function closePatientDetails() {
+    setSelectedPatient(null)
+  }
+
+  function handleRvgUpload(
+    file: File | undefined,
+  ) {
+    if (!file) return
+
+    if (
+      !file.type.startsWith(
+        'image/',
+      )
+    ) {
+      setFormError(
+        'Please select an image file for the Carestream RVG image.',
+      )
+
+      return
+    }
+
+    const reader =
+      new FileReader()
+
+    reader.onload = () => {
+      const result =
+        typeof reader.result ===
+        'string'
+          ? reader.result
+          : ''
+
+      setForm(
+        (current) => ({
+          ...current,
+          rvgImage: result,
+        }),
+      )
+
+      setFormError('')
+    }
+
+    reader.onerror = () => {
+      setFormError(
+        'Unable to read the selected RVG image.',
+      )
+    }
+
+    reader.readAsDataURL(
+      file,
     )
-  })
+  }
+
+  const filteredPatients =
+    patients.filter(
+      (patient) => {
+        const query =
+          search
+            .trim()
+            .toLowerCase()
+
+        const phoneQuery =
+          search.replace(
+            /\D/g,
+            '',
+          )
+
+        return (
+          patient.name
+            .toLowerCase()
+            .includes(query) ||
+          patient.email
+            .toLowerCase()
+            .includes(query) ||
+          (
+            phoneQuery.length >
+              0 &&
+            patient.phone
+              .replace(
+                /\D/g,
+                '',
+              )
+              .includes(
+                phoneQuery,
+              )
+          )
+        )
+      },
+    )
 
   return (
     <section>
       <div>
-        <div>
-          <p className="text-sm font-medium text-clinic-teal">
-            Patient records
-          </p>
+        <p className="text-sm font-medium text-clinic-teal">
+          Patient records
+        </p>
 
-          <h1 className="mt-1 font-display text-4xl font-semibold">
-            Patients
-          </h1>
+        <h1 className="mt-1 font-display text-4xl font-semibold">
+          Patients
+        </h1>
 
-          <p className="mt-2 text-sm text-clinic-ink/55">
-            Search and manage patient records.
-          </p>
-        </div>
+        <p className="mt-2 text-sm text-clinic-ink/55">
+          Search and manage patient records.
+        </p>
 
         <div className="mt-6 rounded-2xl border border-clinic-line bg-white p-3 shadow-sm sm:p-4">
           <div className="mb-3 flex items-center justify-between px-1">
@@ -765,13 +1687,19 @@ export function PatientsPage() {
             </div>
 
             <div className="rounded-full bg-clinic-paper px-2.5 py-1 text-xs font-medium text-clinic-teal">
-              {patients.length} {patients.length === 1 ? 'record' : 'records'}
+              {patients.length}{' '}
+              {patients.length ===
+              1
+                ? 'record'
+                : 'records'}
             </div>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
             <button
-              onClick={startAddPatient}
+              onClick={
+                startAddPatient
+              }
               className="order-first rounded-xl bg-clinic-teal px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-clinic-teal/90 focus:outline-none focus:ring-2 focus:ring-clinic-teal focus:ring-offset-2 sm:shrink-0"
             >
               + New patient
@@ -781,7 +1709,14 @@ export function PatientsPage() {
               <input
                 type="search"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(
+                  event,
+                ) =>
+                  setSearch(
+                    event.target
+                      .value,
+                  )
+                }
                 placeholder="Search by name, mobile number or email..."
                 aria-label="Search patients by name, mobile number or email"
                 className="w-full rounded-xl border-2 border-clinic-teal/25 bg-clinic-paper px-4 py-4 text-sm text-clinic-ink outline-none transition placeholder:text-clinic-ink/45 focus:border-clinic-teal focus:ring-4 focus:ring-clinic-teal/15"
@@ -792,20 +1727,23 @@ export function PatientsPage() {
       </div>
 
       <div className="mt-5 rounded-2xl border border-clinic-line bg-white p-3 shadow-sm sm:p-5">
-        {filteredPatients.length === 0 ? (
+        {filteredPatients.length ===
+        0 ? (
           <div className="rounded-xl border border-dashed border-clinic-teal/25 bg-clinic-paper px-6 py-14 text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-clinic-teal text-lg font-semibold text-white">
               P
             </div>
 
             <div className="mt-4 font-display text-xl font-semibold">
-              {search ? 'No patients found' : 'No patients yet'}
+              {search
+                ? 'No patients found'
+                : 'No patients yet'}
             </div>
 
             <p className="mt-2 text-sm text-clinic-ink/45">
               {search
                 ? 'Try a different search.'
-                : 'Add your first test patient to begin.'}
+                : 'Add your first patient to begin.'}
             </p>
           </div>
         ) : (
@@ -813,121 +1751,164 @@ export function PatientsPage() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-clinic-line text-xs uppercase tracking-wide text-clinic-ink/40">
-                  <th className="px-3 py-3">Patient ID</th>
-                  <th className="px-3 py-3">Patient</th>
-                  <th className="px-3 py-3">Mobile number</th>
-                  <th className="px-3 py-3">Date of birth</th>
-                  <th className="px-3 py-3">Age</th>
-                  <th className="px-3 py-3 text-right">Actions</th>
+                  <th className="px-3 py-3">
+                    Patient ID
+                  </th>
+
+                  <th className="px-3 py-3">
+                    Patient
+                  </th>
+
+                  <th className="px-3 py-3">
+                    Age
+                  </th>
+
+                  <th className="px-3 py-3">
+                    Mobile
+                  </th>
+
+                  <th className="px-3 py-3 text-right">
+                    Actions
+                  </th>
                 </tr>
               </thead>
 
               <tbody>
-                {filteredPatients.map((patient) => {
-                  const appointment = getActiveAppointment(patient.id)
+                {filteredPatients.map(
+                  (patient) => {
+                    const appointment =
+                      getActiveAppointment(
+                        patient.id,
+                      )
 
-                  const isFutureAppointment = Boolean(
-                    appointment &&
-                    appointment.date > getToday(),
-                  )
+                    const isFutureAppointment =
+                      Boolean(
+                        appointment &&
+                          appointment.date >
+                            getToday(),
+                      )
 
-                  return (
-                    <tr
-                      key={patient.id}
-                      className="border-b border-clinic-line last:border-0"
-                    >
-                      <td className="px-3 py-4">
-                        {patient.patientNumber ? (
-                          <span className="rounded-full bg-clinic-paper px-2.5 py-1 text-xs font-semibold text-clinic-teal">
-                            {patient.patientNumber}
-                          </span>
-                        ) : (
-                          <span className="text-xs text-clinic-ink/40">
-                            Not assigned
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-3 py-4 font-medium">
-                        {patient.name}
-                      </td>
-
-                      <td className="px-3 py-4 text-clinic-ink/60">
-                        {patient.phone}
-                      </td>
-
-                      <td className="px-3 py-4 text-clinic-ink/60">
-                        {patient.dateOfBirth || '—'}
-                      </td>
-
-                      <td className="px-3 py-4 text-clinic-ink/60">
-                        {getAge(patient.dateOfBirth) ?? '—'}
-                      </td>
-
-                      <td className="px-3 py-4 text-right">
-                        <button
-                          onClick={() =>
-                            navigate(
-                              `/appointments?patientId=${patient.id}`,
-                            )
-                          }
-                          className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
-                        >
-                          Book Appointment
-                        </button>
-
-                        {appointment ? (
-                          <>
+                    return (
+                      <tr
+                        key={
+                          patient.id
+                        }
+                        className="border-b border-clinic-line last:border-0"
+                      >
+                        <td className="px-3 py-4">
+                          {patient.patientNumber ? (
                             <button
-                              onClick={() =>
-                                navigate(
-                                  `/appointments?appointmentId=${appointment.id}`,
-                                )
-                              }
-                              className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
+                              type="button"
+                              onClick={() => openPatientDetails(patient)}
+                              className="rounded-full bg-clinic-paper px-2.5 py-1 text-xs font-semibold text-clinic-teal hover:bg-clinic-teal/10"
+                              title="View patient details"
                             >
-                              View booking
+                              {patient.patientNumber}
                             </button>
+                          ) : (
+                            <span className="text-xs text-clinic-ink/40">
+                              Not assigned
+                            </span>
+                          )}
+                        </td>
 
-                            {isFutureAppointment && (
-                              <a
-                                href={getPreponementLink(patient, appointment)}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mr-3 text-sm font-medium text-clinic-clay hover:underline"
-                              >
-                                Request earlier slot
-                              </a>
-                            )}
-                          </>
-                        ) : null}
+                        <td className="px-3 py-4 font-medium">
+                          <button
+                            type="button"
+                            onClick={() => openPatientDetails(patient)}
+                            className="text-left font-semibold text-clinic-teal hover:underline"
+                            title="View patient details"
+                          >
+                            {patient.name}
+                          </button>
+                        </td>
 
-                        <button
-                          onClick={() =>
-                            navigate(`/reports/patient/${patient.id}`)
+                        <td className="px-3 py-4 text-clinic-ink/60">
+                          {
+                            patient.age
                           }
-                          className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
-                        >
-                          Report
-                        </button>
+                        </td>
 
-                        <button
-                          onClick={() => startEditPatient(patient)}
-                          className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
-                        >
-                          Edit
-                        </button>
+                        <td className="px-3 py-4 text-clinic-ink/60">
+                          {patient.phone ||
+                            'Not provided'}
+                        </td>
 
-                        <button
-                          onClick={() => deletePatient(patient.id)}
-                          className="text-sm font-medium text-clinic-clay hover:underline"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  )
-                })}
+                        <td className="px-3 py-4 text-right">
+                          <button
+                            onClick={() =>
+                              navigate(
+                                `/appointments?patientId=${patient.id}`,
+                              )
+                            }
+                            className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
+                          >
+                            Book Appointment
+                          </button>
+
+                          {appointment ? (
+                            <>
+                              <button
+                                onClick={() =>
+                                  navigate(
+                                    `/appointments?appointmentId=${appointment.id}`,
+                                  )
+                                }
+                                className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
+                              >
+                                View booking
+                              </button>
+
+                              {isFutureAppointment && (
+                                <a
+                                  href={getPreponementLink(
+                                    patient,
+                                    appointment,
+                                  )}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mr-3 text-sm font-medium text-clinic-clay hover:underline"
+                                >
+                                  Request earlier slot
+                                </a>
+                              )}
+                            </>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            onClick={() => openPatientDetails(patient)}
+                            className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
+                          >
+                            Report
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              startEditPatient(
+                                patient,
+                              )
+                            }
+                            className="mr-3 text-sm font-medium text-clinic-teal hover:underline"
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            onClick={() =>
+                              deletePatient(
+                                patient.id,
+                              )
+                            }
+                            className="text-sm font-medium text-clinic-clay hover:underline"
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  },
+                )}
               </tbody>
             </table>
           </div>
@@ -942,15 +1923,51 @@ export function PatientsPage() {
             </p>
 
             <h2 className="mt-2 font-display text-2xl font-semibold text-clinic-ink">
-              Would you like to book an appointment now?
+              What would you like to do next?
             </h2>
 
             <p className="mt-3 text-sm leading-6 text-clinic-ink/55">
-              The permanent Patient ID will be assigned automatically when the
-              first appointment is booked.
+              The patient record has already
+              been saved. You can continue
+              with scheduling or finish the
+              OPD registration.
             </p>
 
-            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <div className="mt-6 flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const patientId =
+                    newPatientId
+
+                  closeNewPatientPrompt()
+
+                  navigate(
+                    `/appointments?patientId=${patientId}`,
+                  )
+                }}
+                className="rounded-xl bg-clinic-teal px-4 py-3 text-sm font-semibold text-white hover:bg-clinic-teal/90"
+              >
+                Continue for scheduling
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const patientId =
+                    newPatientId
+
+                  closeNewPatientPrompt()
+
+                  navigate(
+                    `/billing?patientId=${patientId}`,
+                  )
+                }}
+                className="rounded-xl border border-clinic-line px-4 py-3 text-sm font-semibold text-clinic-teal hover:bg-clinic-paper"
+              >
+                Finish OPD
+              </button>
+
               <button
                 type="button"
                 onClick={closeNewPatientPrompt}
@@ -958,19 +1975,99 @@ export function PatientsPage() {
               >
                 Done
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedPatient && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/35 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border-2 border-clinic-teal/30 bg-white p-6 shadow-2xl ring-4 ring-clinic-teal/10">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-widest text-clinic-teal">
+                  Patient report
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-semibold text-clinic-ink">
+                  {selectedPatient.name}
+                </h2>
+                <p className="mt-1 text-sm text-clinic-ink/50">
+                  Patient ID: {selectedPatient.patientNumber || 'Not assigned'}
+                </p>
+              </div>
 
               <button
                 type="button"
-                onClick={() => {
-                  const patientId = newPatientId
-
-                  closeNewPatientPrompt()
-
-                  navigate(`/appointments?patientId=${patientId}`)
-                }}
-                className="rounded-xl bg-clinic-teal px-4 py-3 text-sm font-semibold text-white hover:bg-clinic-teal/90"
+                onClick={closePatientDetails}
+                aria-label="Close patient report"
+                className="text-xl text-clinic-ink/40 hover:text-clinic-ink"
               >
-                Book Appointment
+                ×
+              </button>
+            </div>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <DetailItem
+                label="Age"
+                value={selectedPatient.age ? `${selectedPatient.age} years` : 'Not recorded'}
+              />
+              {selectedPatient.dateOfBirth && (
+                <DetailItem label="Date of birth" value={selectedPatient.dateOfBirth} />
+              )}
+              <DetailItem label="Gender" value={selectedPatient.gender} />
+              <DetailItem label="Mobile number" value={selectedPatient.phone || 'Not provided'} />
+              <DetailItem label="Email" value={selectedPatient.email || 'Not provided'} />
+              <DetailItem label="Emergency contact" value={selectedPatient.emergencyContact || 'Not provided'} />
+              <DetailItem label="Blood group" value={selectedPatient.bloodGroup || 'Not recorded'} />
+            </div>
+
+            <div className="mt-5 space-y-4">
+              <DetailSection title="On examination" value={selectedPatient.onExamination} />
+              <DetailSection title="Allergies" value={selectedPatient.allergies || ''} />
+              <DetailSection title="Previous medical notes" value={selectedPatient.medicalNotes || ''} />
+              <DetailSection title="Treatment advised" value={selectedPatient.treatmentAdvised} />
+              <DetailSection title="Future charges" value={selectedPatient.futureCharges} />
+              <DetailSection title="Prescription" value={selectedPatient.prescription} />
+              <DetailSection title="X-ray / RVG notes" value={selectedPatient.xrayNotes} />
+              <DetailSection title="Address" value={selectedPatient.address} />
+            </div>
+
+            {selectedPatient.rvgImage && (
+              <div className="mt-5 rounded-xl border border-clinic-line bg-clinic-paper p-4">
+                <p className="text-sm font-semibold">Carestream RVG image</p>
+                <img
+                  src={selectedPatient.rvgImage}
+                  alt="Carestream RVG"
+                  className="mt-3 max-h-80 w-full rounded-xl border border-clinic-line bg-white object-contain"
+                />
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col-reverse gap-3 border-t border-clinic-line pt-5 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={closePatientDetails}
+                className="rounded-xl border border-clinic-line px-5 py-3 text-sm font-semibold text-clinic-ink/70 hover:bg-clinic-paper"
+              >
+                Close
+              </button>
+
+              <button
+                type="button"
+                onClick={() => createPatientPdf(selectedPatient)}
+                className="rounded-xl border border-clinic-teal px-5 py-3 text-sm font-semibold text-clinic-teal hover:bg-clinic-paper"
+              >
+                Download PDF
+              </button>
+
+              <button
+                type="button"
+                disabled={!sanitizePhone(selectedPatient.phone)}
+                onClick={() => handleWhatsAppReport(selectedPatient)}
+                className={`rounded-xl px-5 py-3 text-sm font-semibold text-white ${sanitizePhone(selectedPatient.phone) ? 'bg-green-600 hover:bg-green-700' : 'cursor-not-allowed bg-gray-300'}`}
+                title={sanitizePhone(selectedPatient.phone) ? 'Generate PDF and open WhatsApp for this patient' : 'No mobile number available'}
+              >
+                WhatsApp report
               </button>
             </div>
           </div>
@@ -979,21 +2076,26 @@ export function PatientsPage() {
 
       {showForm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border-2 border-clinic-teal/35 bg-white p-6 shadow-xl ring-4 ring-clinic-teal/10">
+          <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border-2 border-clinic-teal/35 bg-white p-6 shadow-xl ring-4 ring-clinic-teal/10">
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="font-display text-2xl font-semibold">
-                  {editingId ? 'Edit patient' : 'Add patient'}
+                  {editingId
+                    ? 'Edit patient'
+                    : 'Add patient'}
                 </h2>
 
                 <p className="mt-1 text-sm text-clinic-ink/50">
-                  Enter basic patient information.
+                  Enter patient registration and
+                  clinical information.
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={closeForm}
+                onClick={
+                  closeForm
+                }
                 aria-label="Close patient form"
                 className="text-xl text-clinic-ink/40 hover:text-clinic-ink"
               >
@@ -1001,157 +2103,599 @@ export function PatientsPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-              <div className="grid gap-5 md:grid-cols-2">
-                <FormField
-                  label="Full name"
-                  value={form.name}
-                  onChange={(value) => updateField('name', value)}
-                  onBlur={() => handleFieldBlur('name')}
-                  error={fieldErrors.name}
-                  touched={Boolean(touched.name)}
-                  required
-                  maxLength={MAX_NAME_LENGTH}
-                  placeholder="Enter full name"
-                />
+            <form
+              onSubmit={
+                handleSubmit
+              }
+              className="mt-6 space-y-7"
+            >
+              <section>
+                <h3 className="font-display text-lg font-semibold">
+                  Patient information
+                </h3>
 
-                <FormField
-                  label="Mobile number"
-                  value={form.phone}
-                  onChange={(value) => updateField('phone', value)}
-                  onBlur={() => handleFieldBlur('phone')}
-                  error={fieldErrors.phone}
-                  touched={Boolean(touched.phone)}
-                  required
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="10-digit mobile number"
-                />
+                <div className="mt-4 grid gap-5 md:grid-cols-2">
+                  <FormField
+                    label="Full name"
+                    value={
+                      form.name
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'name',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'name',
+                      )
+                    }
+                    error={
+                      fieldErrors.name
+                    }
+                    touched={Boolean(
+                      touched.name,
+                    )}
+                    required
+                    placeholder="Enter full name"
+                  />
 
-                <FormField
-                  label="Email"
-                  value={form.email}
-                  onChange={(value) => updateField('email', value)}
-                  onBlur={() => handleFieldBlur('email')}
-                  error={fieldErrors.email}
-                  touched={Boolean(touched.email)}
-                  type="email"
-                  inputMode="email"
-                  maxLength={MAX_EMAIL_LENGTH}
-                  placeholder="name@example.com"
-                />
+                  <FormField
+                    label="Date of birth"
+                    value={
+                      form.dateOfBirth
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'dateOfBirth',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'dateOfBirth',
+                      )
+                    }
+                    error={
+                      fieldErrors.dateOfBirth
+                    }
+                    touched={Boolean(
+                      touched.dateOfBirth,
+                    )}
+                    required
+                    type="date"
+                    placeholder="Select date of birth"
+                  />
 
-                <FormField
-                  label="Date of birth"
-                  type="date"
-                  value={form.dateOfBirth}
-                  onChange={(value) => updateField('dateOfBirth', value)}
-                  onBlur={() => handleFieldBlur('dateOfBirth')}
-                  error={fieldErrors.dateOfBirth}
-                  touched={Boolean(touched.dateOfBirth)}
-                  required
-                  max={getToday()}
-                />
+                  <SelectField
+                    label="Gender"
+                    value={
+                      form.gender
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'gender',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'gender',
+                      )
+                    }
+                    error={
+                      fieldErrors.gender
+                    }
+                    touched={Boolean(
+                      touched.gender,
+                    )}
+                    required
+                    options={[
+                      [
+                        'Female',
+                        'Female',
+                      ],
+                      [
+                        'Male',
+                        'Male',
+                      ],
+                      [
+                        'Other',
+                        'Other',
+                      ],
+                      [
+                        'Prefer not to say',
+                        'Prefer not to say',
+                      ],
+                    ]}
+                  />
 
-                <SelectField
-                  label="Gender"
-                  value={form.gender}
-                  onChange={(value) => updateField('gender', value)}
-                  onBlur={() => handleFieldBlur('gender')}
-                  error={fieldErrors.gender}
-                  touched={Boolean(touched.gender)}
-                  required
-                  options={[
-                    ['Female', 'Female'],
-                    ['Male', 'Male'],
-                    ['Other', 'Other'],
-                    ['Prefer not to say', 'Prefer not to say'],
-                  ]}
-                />
+                  <FormField
+                    label="Mobile number"
+                    value={
+                      form.phone
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'phone',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'phone',
+                      )
+                    }
+                    error={
+                      fieldErrors.phone
+                    }
+                    touched={Boolean(
+                      touched.phone,
+                    )}
+                    inputMode="numeric"
+                    placeholder="Optional 10-digit mobile number"
+                  />
 
-                <FormField
-                  label="Emergency contact"
-                  value={form.emergencyContact}
-                  onChange={(value) =>
-                    updateField('emergencyContact', value)
-                  }
-                  onBlur={() => handleFieldBlur('emergencyContact')}
-                  error={fieldErrors.emergencyContact}
-                  touched={Boolean(touched.emergencyContact)}
-                  inputMode="numeric"
-                  maxLength={10}
-                  placeholder="Optional 10-digit number"
-                />
+                  <FormField
+                    label="Email"
+                    value={
+                      form.email
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'email',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'email',
+                      )
+                    }
+                    error={
+                      fieldErrors.email
+                    }
+                    touched={Boolean(
+                      touched.email,
+                    )}
+                    type="email"
+                    inputMode="email"
+                    maxLength={
+                      MAX_EMAIL_LENGTH
+                    }
+                    placeholder="name@example.com"
+                  />
 
-                <SelectField
-                  label="Blood group"
-                  value={form.bloodGroup}
-                  onChange={(value) => updateField('bloodGroup', value)}
-                  onBlur={() => handleFieldBlur('bloodGroup')}
-                  error={fieldErrors.bloodGroup}
-                  touched={Boolean(touched.bloodGroup)}
-                  options={[
-                    ['A+', 'A+'],
-                    ['A-', 'A-'],
-                    ['B+', 'B+'],
-                    ['B-', 'B-'],
-                    ['AB+', 'AB+'],
-                    ['AB-', 'AB-'],
-                    ['O+', 'O+'],
-                    ['O-', 'O-'],
-                  ]}
-                />
-              </div>
+                  <FormField
+                    label="Emergency contact"
+                    value={
+                      form.emergencyContact
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'emergencyContact',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'emergencyContact',
+                      )
+                    }
+                    error={
+                      fieldErrors.emergencyContact
+                    }
+                    touched={Boolean(
+                      touched.emergencyContact,
+                    )}
+                    inputMode="numeric"
+                    placeholder="Optional 10-digit number"
+                  />
 
-              <TextAreaField
-                label="Address"
-                value={form.address}
-                onChange={(value) => updateField('address', value)}
-                onBlur={() => handleFieldBlur('address')}
-                error={fieldErrors.address}
-                touched={Boolean(touched.address)}
-                maxLength={MAX_ADDRESS_LENGTH}
-                rows={3}
-                placeholder="Enter patient address..."
-              />
+                  <SelectField
+                    label="Blood group"
+                    value={
+                      form.bloodGroup
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'bloodGroup',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'bloodGroup',
+                      )
+                    }
+                    error={
+                      fieldErrors.bloodGroup
+                    }
+                    touched={Boolean(
+                      touched.bloodGroup,
+                    )}
+                    options={[
+                      [
+                        'A+',
+                        'A+',
+                      ],
+                      [
+                        'A-',
+                        'A-',
+                      ],
+                      [
+                        'B+',
+                        'B+',
+                      ],
+                      [
+                        'B-',
+                        'B-',
+                      ],
+                      [
+                        'AB+',
+                        'AB+',
+                      ],
+                      [
+                        'AB-',
+                        'AB-',
+                      ],
+                      [
+                        'O+',
+                        'O+',
+                      ],
+                      [
+                        'O-',
+                        'O-',
+                      ],
+                    ]}
+                  />
+                </div>
+              </section>
 
-              <TextAreaField
-                label="Allergies"
-                value={form.allergies}
-                onChange={(value) => updateField('allergies', value)}
-                onBlur={() => handleFieldBlur('allergies')}
-                error={fieldErrors.allergies}
-                touched={Boolean(touched.allergies)}
-                maxLength={MAX_ALLERGIES_LENGTH}
-                rows={3}
-                placeholder="Record known allergies..."
-              />
+              <section>
+                <div>
+                  <h3 className="font-display text-lg font-semibold">
+                    Clinical information
+                  </h3>
 
-              <TextAreaField
-                label="Medical notes"
-                value={form.medicalNotes}
-                onChange={(value) => updateField('medicalNotes', value)}
-                onBlur={() => handleFieldBlur('medicalNotes')}
-                error={fieldErrors.medicalNotes}
-                touched={Boolean(touched.medicalNotes)}
-                maxLength={MAX_MEDICAL_NOTES_LENGTH}
-                rows={4}
-                placeholder="Add relevant medical notes..."
-              />
+                  <p className="mt-1 text-sm text-clinic-ink/50">
+                    Record the clinical findings
+                    provided by the doctor.
+                  </p>
+                </div>
+
+                <div className="mt-4">
+                  <TextAreaField
+                    label="On examination"
+                    value={
+                      form.onExamination
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'onExamination',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'onExamination',
+                      )
+                    }
+                    error={
+                      fieldErrors.onExamination
+                    }
+                    touched={Boolean(
+                      touched.onExamination,
+                    )}
+                    maxLength={
+                      MAX_EXAMINATION_LENGTH
+                    }
+                    rows={6}
+                    placeholder="Enter examination findings..."
+                  />
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-display text-lg font-semibold">
+                  Treatment plan
+                </h3>
+
+                <p className="mt-1 text-sm text-clinic-ink/50">
+                  Record advised treatment and
+                  expected future charges.
+                </p>
+
+                <div className="mt-4 grid gap-5 md:grid-cols-2">
+                  <TextAreaField
+                    label="Treatment advised"
+                    value={
+                      form.treatmentAdvised
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'treatmentAdvised',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'treatmentAdvised',
+                      )
+                    }
+                    error={
+                      fieldErrors.treatmentAdvised
+                    }
+                    touched={Boolean(
+                      touched.treatmentAdvised,
+                    )}
+                    maxLength={
+                      MAX_TREATMENT_LENGTH
+                    }
+                    rows={5}
+                    placeholder="Record advised treatment..."
+                  />
+
+                  <TextAreaField
+                    label="Future charges"
+                    value={
+                      form.futureCharges
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'futureCharges',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'futureCharges',
+                      )
+                    }
+                    error={
+                      fieldErrors.futureCharges
+                    }
+                    touched={Boolean(
+                      touched.futureCharges,
+                    )}
+                    maxLength={
+                      MAX_FUTURE_CHARGES_LENGTH
+                    }
+                    rows={5}
+                    placeholder="Record expected future charges..."
+                  />
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-display text-lg font-semibold">
+                  Prescription
+                </h3>
+
+                <p className="mt-1 text-sm text-clinic-ink/50">
+                  Record medicines and prescription
+                  instructions.
+                </p>
+
+                <div className="mt-4">
+                  <TextAreaField
+                    label="Prescription"
+                    value={
+                      form.prescription
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'prescription',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'prescription',
+                      )
+                    }
+                    error={
+                      fieldErrors.prescription
+                    }
+                    touched={Boolean(
+                      touched.prescription,
+                    )}
+                    maxLength={
+                      MAX_PRESCRIPTION_LENGTH
+                    }
+                    rows={6}
+                    placeholder="Enter prescription and instructions..."
+                  />
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-display text-lg font-semibold">
+                  X-ray / Dental RVG
+                </h3>
+
+                <p className="mt-1 text-sm text-clinic-ink/50">
+                  Record dental RVG findings and
+                  the related Carestream image/reference.
+                </p>
+
+                <div className="mt-4">
+                  <TextAreaField
+                    label="X-ray / RVG notes"
+                    value={
+                      form.xrayNotes
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'xrayNotes',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'xrayNotes',
+                      )
+                    }
+                    error={
+                      fieldErrors.xrayNotes
+                    }
+                    touched={Boolean(
+                      touched.xrayNotes,
+                    )}
+                    maxLength={
+                      MAX_XRAY_LENGTH
+                    }
+                    rows={5}
+                    placeholder="Record X-ray / RVG findings..."
+                  />
+
+                  <div className="mt-5 rounded-xl border border-clinic-line bg-clinic-paper p-4">
+                    <label className="text-sm font-medium">
+                      Carestream RVG image
+                    </label>
+
+                    <p className="mt-1 text-xs leading-5 text-clinic-ink/50">
+                      Use this for an exported
+                      Carestream dental RVG image.
+                      The actual RVG acquisition remains
+                      handled by the Carestream imaging
+                      software/device.
+                    </p>
+
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={(
+                        event,
+                      ) =>
+                        handleRvgUpload(
+                          event
+                            .target
+                            .files?.[0],
+                        )
+                      }
+                      className="mt-4 block w-full rounded-xl border border-clinic-line bg-white px-3 py-3 text-sm"
+                    />
+
+                    {form.rvgImage && (
+                      <div className="mt-4">
+                        <img
+                          src={
+                            form.rvgImage
+                          }
+                          alt="Carestream RVG preview"
+                          className="max-h-72 rounded-xl border border-clinic-line object-contain"
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm(
+                              (
+                                current,
+                              ) => ({
+                                ...current,
+                                rvgImage:
+                                  '',
+                              }),
+                            )
+                          }
+                          className="mt-3 text-sm font-medium text-clinic-clay hover:underline"
+                        >
+                          Remove RVG image
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              <section>
+                <h3 className="font-display text-lg font-semibold">
+                  Additional information
+                </h3>
+
+                <p className="mt-1 text-sm text-clinic-ink/50">
+                  Optional information kept at the
+                  bottom of the registration form.
+                </p>
+
+                <div className="mt-4">
+                  <TextAreaField
+                    label="Address"
+                    value={
+                      form.address
+                    }
+                    onChange={(
+                      value,
+                    ) =>
+                      updateField(
+                        'address',
+                        value,
+                      )
+                    }
+                    onBlur={() =>
+                      handleFieldBlur(
+                        'address',
+                      )
+                    }
+                    error={
+                      fieldErrors.address
+                    }
+                    touched={Boolean(
+                      touched.address,
+                    )}
+                    maxLength={
+                      MAX_ADDRESS_LENGTH
+                    }
+                    rows={3}
+                    placeholder="Enter patient address..."
+                  />
+                </div>
+              </section>
 
               {formError && (
                 <div
                   role="alert"
                   className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
                 >
-                  {formError}
+                  {
+                    formError
+                  }
                 </div>
               )}
 
               <div className="flex flex-col-reverse gap-3 border-t border-clinic-line pt-5 sm:flex-row sm:justify-end">
                 <button
                   type="button"
-                  onClick={closeForm}
+                  onClick={
+                    closeForm
+                  }
                   className="rounded-xl border border-clinic-line px-5 py-3 text-sm font-semibold text-clinic-ink/70 hover:bg-clinic-paper"
                 >
                   Cancel
@@ -1161,14 +2705,60 @@ export function PatientsPage() {
                   type="submit"
                   className="rounded-xl bg-clinic-teal px-5 py-3 text-sm font-semibold text-white hover:bg-clinic-teal/90"
                 >
-                  {editingId ? 'Save changes' : 'Add patient'}
+                  {editingId
+                    ? 'Save changes'
+                    : 'Add patient'}
                 </button>
+
+                {!editingId && (
+                  <button
+                    type="submit"
+                    onClick={() => {
+                      // The patient is saved first by the same submit handler.
+                      // Scheduling is offered from the saved-patient confirmation.
+                    }}
+                    className="rounded-xl border border-clinic-teal px-5 py-3 text-sm font-semibold text-clinic-teal hover:bg-clinic-paper"
+                  >
+                    Continue for scheduling
+                  </button>
+                )}
               </div>
             </form>
           </div>
         </div>
       )}
     </section>
+  )
+}
+
+function DetailItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-clinic-line bg-clinic-paper p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-clinic-ink/40">
+        {label}
+      </p>
+      <p className="mt-1.5 break-words text-sm font-medium text-clinic-ink">
+        {value || 'Not provided'}
+      </p>
+    </div>
+  )
+}
+
+function DetailSection({ title, value }: { title: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-clinic-line bg-white p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-clinic-ink">{title}</p>
+        {!value.trim() && (
+          <span className="text-xs text-clinic-ink/35">Not recorded</span>
+        )}
+      </div>
+      {value.trim() && (
+        <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-clinic-ink/65">
+          {value}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -1183,7 +2773,6 @@ function FormField({
   required = false,
   inputMode,
   maxLength,
-  max,
   placeholder,
 }: {
   label: string
@@ -1194,12 +2783,16 @@ function FormField({
   touched: boolean
   type?: string
   required?: boolean
-  inputMode?: 'text' | 'numeric' | 'email' | 'tel'
+  inputMode?:
+    | 'text'
+    | 'numeric'
+    | 'email'
+    | 'tel'
   maxLength?: number
-  max?: string
   placeholder?: string
 }) {
-  const showError = touched && Boolean(error)
+  const showError =
+    touched && Boolean(error)
 
   return (
     <div>
@@ -1207,22 +2800,27 @@ function FormField({
         {label}
 
         {required && (
-          <span className="ml-1 text-clinic-clay">*</span>
+          <span className="ml-1 text-clinic-clay">
+            *
+          </span>
         )}
       </label>
 
       <input
         type={type}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        aria-label={label}
+        onChange={(event) =>
+          onChange(
+            event.target.value,
+          )
+        }
         onBlur={onBlur}
         required={required}
         inputMode={inputMode}
         maxLength={maxLength}
-        max={max}
         placeholder={placeholder}
         aria-invalid={showError}
-        aria-describedby={showError ? `${label}-error` : undefined}
         className={`mt-2 w-full rounded-xl border bg-clinic-paper px-3 py-2.5 text-sm outline-none transition focus:border-clinic-teal ${
           showError
             ? 'border-red-400 focus:border-red-500 focus:ring-4 focus:ring-red-100'
@@ -1231,10 +2829,7 @@ function FormField({
       />
 
       {showError && (
-        <p
-          id={`${label}-error`}
-          className="mt-1.5 text-xs font-medium text-red-600"
-        >
+        <p className="mt-1.5 text-xs font-medium text-red-600">
           {error}
         </p>
       )}
@@ -1259,9 +2854,12 @@ function SelectField({
   error?: string
   touched: boolean
   required?: boolean
-  options: Array<[string, string]>
+  options: Array<
+    [string, string]
+  >
 }) {
-  const showError = touched && Boolean(error)
+  const showError =
+    touched && Boolean(error)
 
   return (
     <div>
@@ -1269,13 +2867,19 @@ function SelectField({
         {label}
 
         {required && (
-          <span className="ml-1 text-clinic-clay">*</span>
+          <span className="ml-1 text-clinic-clay">
+            *
+          </span>
         )}
       </label>
 
       <select
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) =>
+          onChange(
+            event.target.value,
+          )
+        }
         onBlur={onBlur}
         required={required}
         aria-invalid={showError}
@@ -1285,13 +2889,29 @@ function SelectField({
             : 'border-clinic-line'
         }`}
       >
-        <option value="">Select</option>
+        <option value="">
+          Select
+        </option>
 
-        {options.map(([valueOption, labelOption]) => (
-          <option key={valueOption} value={valueOption}>
-            {labelOption}
-          </option>
-        ))}
+        {options.map(
+          ([
+            valueOption,
+            labelOption,
+          ]) => (
+            <option
+              key={
+                valueOption
+              }
+              value={
+                valueOption
+              }
+            >
+              {
+                labelOption
+              }
+            </option>
+          ),
+        )}
       </select>
 
       {showError && (
@@ -1324,22 +2944,30 @@ function TextAreaField({
   rows: number
   placeholder: string
 }) {
-  const showError = touched && Boolean(error)
+  const showError =
+    touched && Boolean(error)
 
   return (
     <div>
       <div className="flex items-center justify-between">
-        <label className="text-sm font-medium">{label}</label>
+        <label className="text-sm font-medium">
+          {label}
+        </label>
 
         <span className="text-xs text-clinic-ink/40">
-          {value.length}/{maxLength}
+          {value.length}/
+          {maxLength}
         </span>
       </div>
 
       <textarea
         rows={rows}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) =>
+          onChange(
+            event.target.value,
+          )
+        }
         onBlur={onBlur}
         maxLength={maxLength}
         placeholder={placeholder}

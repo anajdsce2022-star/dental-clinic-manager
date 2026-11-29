@@ -3,11 +3,14 @@ import { createRoot } from 'react-dom/client'
 import { HashRouter } from 'react-router-dom'
 import './index.css'
 import App from './App'
+import { ClinicAuthProvider } from './lib/clinicAuth'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
-      <App />
+      <ClinicAuthProvider>
+        <App />
+      </ClinicAuthProvider>
     </HashRouter>
   </StrictMode>,
 )

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { persistClinicData } from '../../lib/clinicDataStorage'
 import { getWhatsAppUrl } from '../../lib/whatsapp'
 
 type Patient = {
@@ -866,7 +867,7 @@ export function TreatmentsPage() {
   }, [])
 
   useEffect(() => {
-    localStorage.setItem(TREATMENTS_STORAGE_KEY, JSON.stringify(treatments))
+    persistClinicData(TREATMENTS_STORAGE_KEY, JSON.stringify(treatments))
   }, [treatments])
 
   useEffect(() => {
@@ -884,7 +885,7 @@ export function TreatmentsPage() {
   }, [statusMenuId])
 
   useEffect(() => {
-    localStorage.setItem(CATALOGUE_STORAGE_KEY, JSON.stringify(
+    persistClinicData(CATALOGUE_STORAGE_KEY, JSON.stringify(
       catalogue.filter((item) => item.custom)
     ))
   }, [catalogue])
@@ -920,18 +921,22 @@ export function TreatmentsPage() {
   }, [catalogue, catalogueSearch])
 
   useEffect(() => {
-    const patientId = searchParams.get('patientId')
-    if (!patientId) return
-    if (!patients.some((p) => p.id === patientId)) {
+    const timer = window.setTimeout(() => {
+      const patientId = searchParams.get('patientId')
+      if (!patientId) return
+      if (!patients.some((p) => p.id === patientId)) {
+        setSearchParams({}, { replace: true })
+        return
+      }
+      setEditingId(null)
+      setForm({ ...emptyForm, patientId, startDate: getLocalDateString() })
+      setFormError('')
+      setInventoryWarnings([])
+      setShowForm(true)
       setSearchParams({}, { replace: true })
-      return
-    }
-    setEditingId(null)
-    setForm({ ...emptyForm, patientId, startDate: getLocalDateString() })
-    setFormError('')
-    setInventoryWarnings([])
-    setShowForm(true)
-    setSearchParams({}, { replace: true })
+    }, 0)
+
+    return () => window.clearTimeout(timer)
   }, [patients, searchParams, setSearchParams])
 
   function openNewTreatment() {
@@ -1004,8 +1009,8 @@ export function TreatmentsPage() {
   function saveInventory(nextInventory: InventoryItem[], nextHistory: StockAction[]) {
     setInventory(nextInventory)
     setInventoryHistory(nextHistory)
-    localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(nextInventory))
-    localStorage.setItem(INVENTORY_HISTORY_KEY, JSON.stringify(nextHistory))
+    persistClinicData(INVENTORY_STORAGE_KEY, JSON.stringify(nextInventory))
+    persistClinicData(INVENTORY_HISTORY_KEY, JSON.stringify(nextHistory))
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1145,7 +1150,7 @@ export function TreatmentsPage() {
     // Persist immediately. Billing may be opened in the same browser tab,
     // where the browser will not emit a "storage" event to the same document.
     setTreatments(updatedTreatments)
-    localStorage.setItem(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
+    persistClinicData(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
 
     closeForm()
   }
@@ -1414,7 +1419,7 @@ export function TreatmentsPage() {
       }
 
       setAppointments(updatedAppointments)
-      localStorage.setItem(
+      persistClinicData(
         APPOINTMENTS_STORAGE_KEY,
         JSON.stringify(updatedAppointments),
       )
@@ -1441,7 +1446,7 @@ export function TreatmentsPage() {
     // Persist immediately before navigation. This guarantees BillingPage sees
     // the just-saved treatment instead of an older localStorage snapshot.
     setTreatments(updatedTreatments)
-    localStorage.setItem(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
+    persistClinicData(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
 
     // Inventory warnings are deliberately non-blocking. Automatic deduction
     // has still occurred as far as stock permitted, and the status is saved.
@@ -1517,7 +1522,7 @@ export function TreatmentsPage() {
           : item,
       )
 
-      localStorage.setItem(APPOINTMENTS_STORAGE_KEY, JSON.stringify(updatedAppointments))
+      persistClinicData(APPOINTMENTS_STORAGE_KEY, JSON.stringify(updatedAppointments))
       const url = getWhatsAppUrl(patient.phone, message)
       if (url) window.open(url, '_blank', 'noopener,noreferrer')
       return
@@ -1543,7 +1548,7 @@ export function TreatmentsPage() {
       .filter((item) => item.patientId === liveTreatment.patientId && item.status !== 'Cancelled' && item.status !== 'No show')
       .sort((a, b) => new Date(`${a.date}T${a.time || '00:00'}`).getTime() - new Date(`${b.date}T${b.time || '00:00'}`).getTime())[0]
 
-    let message = ''
+    let message: string
     let historyEntry: TreatmentWhatsAppHistory
 
     if (!hasInitialMessage) {
@@ -1634,7 +1639,7 @@ export function TreatmentsPage() {
         : item,
     )
     setTreatments(updatedTreatments)
-    localStorage.setItem(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
+    persistClinicData(TREATMENTS_STORAGE_KEY, JSON.stringify(updatedTreatments))
 
     const url = getWhatsAppUrl(patient.phone, message)
     if (url) window.open(url, '_blank', 'noopener,noreferrer')
@@ -2143,7 +2148,7 @@ export function TreatmentsPage() {
                   </select>
                 </Field>
 
-                <Field label="Selected treatment" required>
+                <Field label="Treatment name" required>
                   <input value={form.treatmentName} onChange={(e) => setForm((c) => ({ ...c, treatmentName: e.target.value }))}
                     placeholder="Select from catalogue or type a treatment" className="input-field" maxLength={200} />
                 </Field>
