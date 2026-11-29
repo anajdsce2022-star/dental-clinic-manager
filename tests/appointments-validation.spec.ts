@@ -162,6 +162,7 @@ test('new appointment form matches the real modal structure', async ({
 
   const form = await openAppointmentForm(page)
 
+  await chooseDate(form, MONDAY)
   await expect(form.locator('#patient-search')).toBeVisible()
   await expect(form.locator('#appointment-form-date')).toBeVisible()
   await expect(form.locator('#appointment-visits')).toBeVisible()

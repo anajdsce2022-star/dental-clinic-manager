@@ -1,16 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
 import { test, expect } from '@playwright/test'
-
-const localEnv = existsSync('.env.local')
-  ? readFileSync('.env.local', 'utf8')
-  : ''
-const hasSupabaseConfig =
-  Boolean(process.env.VITE_SUPABASE_URL) &&
-  Boolean(process.env.VITE_SUPABASE_PUBLISHABLE_KEY) ||
-  /^VITE_SUPABASE_URL=https?:\/\/\S+/m.test(localEnv) &&
-    /^VITE_SUPABASE_PUBLISHABLE_KEY=\S+/m.test(localEnv)
-
-test.skip(!hasSupabaseConfig, 'Requires Supabase configuration.')
 
 test('requests a password reset without exposing whether the email exists', async ({
   page,
