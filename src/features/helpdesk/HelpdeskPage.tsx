@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useClinicAuth } from '../../lib/useClinicAuth'
+import {
+  clinicRecordSections,
+  getClinicRecordSection,
+  isClinicRecordCollection,
+  type ClinicRecordCollection,
+} from '../../lib/clinicRecordSections'
 import { supabase } from '../../lib/supabase'
 
 const ticketCategories = [
@@ -36,12 +42,15 @@ type TicketDraft = {
   subject: string
   description: string
   patientRecordKey: string | null
+  targetCollection: ClinicRecordCollection | null
+  targetRecordKey: string | null
 }
 
 type SupportTicket = {
   id: string
   ticket_number: number
   clinic_id: string
+  target_clinic_id: string | null
   requester_id: string
   category: TicketCategory
   priority: TicketPriority
@@ -49,6 +58,8 @@ type SupportTicket = {
   subject: string
   description: string
   patient_record_key: string | null
+  target_collection: ClinicRecordCollection | null
+  target_record_key: string | null
   created_at: string
   updated_at: string
 }
@@ -119,6 +130,13 @@ function readTicketDraft(state: unknown): TicketDraft | null {
       typeof value.patientRecordKey === 'string'
         ? value.patientRecordKey.slice(0, 200)
         : null,
+    targetCollection: isClinicRecordCollection(value.targetCollection)
+      ? value.targetCollection
+      : null,
+    targetRecordKey:
+      typeof value.targetRecordKey === 'string'
+        ? value.targetRecordKey.slice(0, 200)
+        : null,
   }
 }
 
@@ -153,11 +171,21 @@ function getErrorMessage(error: unknown) {
   return 'An unexpected helpdesk error occurred.'
 }
 
+function getTicketTarget(ticket: SupportTicket) {
+  const collection =
+    ticket.target_collection ??
+    (ticket.patient_record_key ? 'patients' : null)
+  const recordKey = ticket.target_record_key ?? ticket.patient_record_key
+  return collection ? { collection, recordKey } : null
+}
+
 export function HelpdeskPage() {
   const { membership, session } = useClinicAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const role = membership?.role
+  const isPlatformAdmin = session?.user.app_metadata.platform_admin === true
+  const canManageTickets = role === 'admin' || isPlatformAdmin
   const requesterId = session?.user.id
   const initialDraft = readTicketDraft(location.state)
 
@@ -180,6 +208,10 @@ export function HelpdeskPage() {
   const [patientRecordKey, setPatientRecordKey] = useState(
     initialDraft?.patientRecordKey ?? '',
   )
+  const [targetCollection, setTargetCollection] =
+    useState<ClinicRecordCollection | null>(initialDraft?.targetCollection ?? null)
+  const [targetRecordKey, setTargetRecordKey] =
+    useState(initialDraft?.targetRecordKey ?? '')
   const [reply, setReply] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -195,13 +227,16 @@ export function HelpdeskPage() {
     setLoading(true)
     setError('')
     try {
-      const { data: ticketRows, error: ticketError } = await supabase
+      const ticketQuery = supabase
         .from('support_tickets')
         .select(
-          'id, ticket_number, clinic_id, requester_id, category, priority, status, subject, description, patient_record_key, created_at, updated_at',
+          'id, ticket_number, clinic_id, target_clinic_id, requester_id, category, priority, status, subject, description, patient_record_key, target_collection, target_record_key, created_at, updated_at',
         )
-        .eq('clinic_id', membership.clinicId)
-        .order('updated_at', { ascending: false })
+      const { data: ticketRows, error: ticketError } = isPlatformAdmin
+        ? await ticketQuery.order('updated_at', { ascending: false })
+        : await ticketQuery
+            .eq('clinic_id', membership.clinicId)
+            .order('updated_at', { ascending: false })
 
       if (ticketError) throw ticketError
 
@@ -248,7 +283,7 @@ export function HelpdeskPage() {
     } finally {
       setLoading(false)
     }
-  }, [membership])
+  }, [isPlatformAdmin, membership])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -319,6 +354,7 @@ export function HelpdeskPage() {
         new Date(right.createdAt).getTime(),
     )
   }, [activities, messages, requesterId, selectedTicket])
+  const selectedTarget = selectedTicket ? getTicketTarget(selectedTicket) : null
 
   function resetForm() {
     setCategory('other')
@@ -326,6 +362,8 @@ export function HelpdeskPage() {
     setSubject('')
     setDescription('')
     setPatientRecordKey('')
+    setTargetCollection(null)
+    setTargetRecordKey('')
     setIsCreating(false)
     navigate('/helpdesk', { replace: true, state: null })
   }
@@ -336,6 +374,8 @@ export function HelpdeskPage() {
     setSubject('')
     setDescription('')
     setPatientRecordKey('')
+    setTargetCollection(null)
+    setTargetRecordKey('')
     setIsCreating(true)
     setError('')
   }
@@ -351,11 +391,14 @@ export function HelpdeskPage() {
         .from('support_tickets')
         .insert({
           clinic_id: membership.clinicId,
+          target_clinic_id: membership.clinicId,
           category,
           priority,
           subject: subject.trim(),
           description: description.trim(),
           patient_record_key: patientRecordKey.trim() || null,
+          target_collection: targetCollection,
+          target_record_key: targetRecordKey.trim() || null,
         })
         .select('id')
         .single()
@@ -396,18 +439,21 @@ export function HelpdeskPage() {
     ticket: SupportTicket,
     changes: { status?: TicketStatus; priority?: TicketPriority },
   ) {
-    if (!supabase || role !== 'admin' || !membership) return
+    if (!supabase || !canManageTickets || !membership) return
 
     setSaving(true)
     setError('')
     try {
-      const { data, error: updateError } = await supabase
+      const updateQuery = supabase
         .from('support_tickets')
         .update(changes)
         .eq('id', ticket.id)
-        .eq('clinic_id', membership.clinicId)
-        .select('id')
-        .maybeSingle()
+      const { data, error: updateError } = isPlatformAdmin
+        ? await updateQuery.select('id').maybeSingle()
+        : await updateQuery
+            .eq('clinic_id', membership.clinicId)
+            .select('id')
+            .maybeSingle()
 
       if (updateError) throw updateError
       if (!data) throw new Error('No ticket was updated. Check admin access and retry.')
@@ -419,7 +465,35 @@ export function HelpdeskPage() {
     }
   }
 
-  if (!role) {
+  function openRequestedRecord(ticket: SupportTicket) {
+    const target = getTicketTarget(ticket)
+    if (!target) return
+    const section = getClinicRecordSection(target.collection)
+    if (!section) return
+
+    const queryKey: Record<ClinicRecordCollection, string> = {
+      patients: 'patientId',
+      appointments: 'appointmentId',
+      treatments: 'treatmentId',
+      treatment_catalogue: 'recordId',
+      invoices: 'invoiceId',
+      inventory: 'itemId',
+      inventory_history: 'recordId',
+      inventory_rules: 'recordId',
+      inventory_catalogue: 'recordId',
+      expenses: 'expenseId',
+    }
+    const params = new URLSearchParams()
+    if (target.recordKey) {
+      params.set(queryKey[target.collection], target.recordKey)
+    }
+    if (isPlatformAdmin) {
+      params.set('clinicId', ticket.target_clinic_id ?? ticket.clinic_id)
+    }
+    navigate(`${section.path}?${params.toString()}`)
+  }
+
+  if (!role && !isPlatformAdmin) {
     return (
       <section className="rounded-2xl border border-clinic-line bg-white p-8">
         <h1 className="font-display text-3xl font-semibold">Helpdesk</h1>
@@ -530,6 +604,45 @@ export function HelpdeskPage() {
           </div>
 
           <label className="block text-sm font-medium">
+            Affected section
+            <select
+              aria-label="Affected section"
+              value={targetCollection ?? ''}
+              onChange={(event) => {
+                if (!event.target.value) {
+                  setTargetCollection(null)
+                } else if (isClinicRecordCollection(event.target.value)) {
+                  setTargetCollection(event.target.value)
+                }
+              }}
+              className="input-field mt-1.5"
+            >
+              <option value="">Not specific to a record section</option>
+              {clinicRecordSections.map((section) => (
+                <option key={section.collection} value={section.collection}>
+                  {section.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {targetCollection && (
+            <label className="block text-sm font-medium">
+              Record ID (optional)
+              <input
+                aria-label="Record ID"
+                maxLength={200}
+                value={targetRecordKey}
+                onChange={(event) => setTargetRecordKey(event.target.value)}
+                className="input-field mt-1.5"
+              />
+              <span className="mt-1 block text-xs font-normal text-clinic-ink/50">
+                Add the record ID to let the admin open the exact item.
+              </span>
+            </label>
+          )}
+
+          <label className="block text-sm font-medium">
             Subject
             <input
               aria-label="Subject"
@@ -585,9 +698,13 @@ export function HelpdeskPage() {
           <aside className="overflow-hidden rounded-2xl border border-clinic-line bg-white">
             <div className="flex items-center justify-between gap-3 border-b border-clinic-line p-4">
               <h2 className="font-semibold">
-                {role === 'admin' ? 'Clinic tickets' : 'My tickets'}
+                {isPlatformAdmin
+                  ? 'All clinic tickets'
+                  : role === 'admin'
+                    ? 'Clinic tickets'
+                    : 'My tickets'}
               </h2>
-              {role === 'admin' && (
+              {canManageTickets && (
                 <select
                   aria-label="Filter tickets by status"
                   value={statusFilter}
@@ -684,7 +801,41 @@ export function HelpdeskPage() {
                     </p>
                   )}
 
-                  {role === 'admin' && (
+                  {selectedTarget && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-clinic-line bg-clinic-paper/60 p-4">
+                      <div className="text-sm">
+                        <p className="font-semibold">
+                          Affected section:{' '}
+                          {getClinicRecordSection(selectedTarget.collection)?.label ??
+                            selectedTarget.collection}
+                        </p>
+                        {selectedTarget.recordKey && (
+                          <p className="mt-1 text-xs text-clinic-ink/55">
+                            Record ID: <span className="font-mono">{selectedTarget.recordKey}</span>
+                          </p>
+                        )}
+                        {isPlatformAdmin && (
+                          <p className="mt-1 text-xs text-clinic-ink/55">
+                            Clinic ID:{' '}
+                            <span className="font-mono">
+                              {selectedTicket.target_clinic_id ?? selectedTicket.clinic_id}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                      {canManageTickets && (
+                        <button
+                          type="button"
+                          onClick={() => openRequestedRecord(selectedTicket)}
+                          className="rounded-lg bg-clinic-teal px-4 py-2 text-sm font-semibold text-white"
+                        >
+                          {selectedTarget.recordKey ? 'Open requested record' : 'Open section'}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {canManageTickets && (
                     <div className="grid gap-3 sm:grid-cols-2">
                       <label className="text-xs font-semibold text-clinic-ink/60">
                         Ticket status
@@ -815,7 +966,11 @@ export function HelpdeskPage() {
               <div className="flex min-h-64 items-center justify-center rounded-2xl border border-dashed border-clinic-line bg-white p-8 text-center">
                 <div>
                   <h2 className="font-display text-2xl font-semibold">
-                    {role === 'admin' ? 'Support queue' : 'Your support requests'}
+                    {isPlatformAdmin
+                      ? 'Platform support queue'
+                      : role === 'admin'
+                        ? 'Support queue'
+                        : 'Your support requests'}
                   </h2>
                   <p className="mt-2 text-sm text-clinic-ink/55">
                     Select a ticket or create a new request to get help.

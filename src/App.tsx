@@ -10,6 +10,7 @@ import { ExpensesPage } from './features/expenses/ExpensesPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
 import { HelpdeskPage } from './features/helpdesk/HelpdeskPage'
+import { PlatformAdminPage } from './features/admin/PlatformAdminPage'
 import { ClinicDataSyncGate } from './lib/clinicDataSync'
 import type { ClinicRole } from './lib/clinicAuthTypes'
 import { useClinicAuth } from './lib/useClinicAuth'
@@ -325,7 +326,9 @@ function App() {
     demoAuthenticated,
     signOut,
   } = useClinicAuth()
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  const platformAdmin = session?.user.app_metadata.platform_admin === true
+  const requestedClinicId = new URLSearchParams(search).get('clinicId')
   const isPasswordReset = new URLSearchParams(window.location.search).get(
     'password-reset',
   ) === '1'
@@ -362,12 +365,28 @@ function App() {
       )
     }
 
+    if (platformAdmin && !requestedClinicId) {
+      return (
+        <PlatformAdminShell onSignOut={signOut}>
+          <Routes>
+            <Route path="/admin" element={<PlatformAdminPage />} />
+            <Route path="/helpdesk" element={<HelpdeskPage />} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Routes>
+        </PlatformAdminShell>
+      )
+    }
+
     return (
       <ClinicDataSyncGate
-        clinicId={membership.clinicId}
+        clinicId={platformAdmin && requestedClinicId ? requestedClinicId : membership.clinicId}
         onSignOut={signOut}
       >
-        <ClinicApp role={membership.role} onSignOut={signOut} />
+        <ClinicApp
+          role={platformAdmin ? 'admin' : membership.role}
+          platformAdmin={platformAdmin}
+          onSignOut={signOut}
+        />
       </ClinicDataSyncGate>
     )
   }
@@ -433,20 +452,22 @@ function AccessMessage({
 function ClinicApp({
   demoMode = false,
   role,
+  platformAdmin = false,
   onSignOut,
 }: {
   demoMode?: boolean
   role: ClinicRole | null
+  platformAdmin?: boolean
   onSignOut?: () => Promise<void>
 }) {
   return (
     <div className="min-h-screen bg-clinic-paper text-clinic-ink">
-      <Sidebar role={role} />
+      <Sidebar role={role} platformAdmin={platformAdmin} />
 
       <main className="lg:pl-64">
         <Header demoMode={demoMode} onSignOut={onSignOut} />
 
-        <MobileNavigation role={role} />
+        <MobileNavigation role={role} platformAdmin={platformAdmin} />
 
         <div className="mx-auto max-w-7xl px-5 py-8 md:px-8">
           {demoMode && (
@@ -538,7 +559,77 @@ function ClinicApp({
   )
 }
 
-function Sidebar({ role }: { role: ClinicRole | null }) {
+function PlatformAdminShell({
+  children,
+  onSignOut,
+}: {
+  children: ReactNode
+  onSignOut: () => Promise<void>
+}) {
+  const [signOutError, setSignOutError] = useState('')
+
+  async function handleSignOut() {
+    setSignOutError('')
+    try {
+      await onSignOut()
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error ? error.message : 'Could not sign out. Please try again.',
+      )
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-clinic-paper text-clinic-ink">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-clinic-line bg-white px-5 py-7 lg:block">
+        <div className="mb-10">
+          <div className="font-display text-xl font-semibold text-clinic-teal">
+            PLATFORM ADMIN
+          </div>
+          <div className="mt-1 text-xs text-clinic-ink/45">Operations console</div>
+        </div>
+        <nav className="space-y-1">
+          <NavigationItem to="/admin" label="Analytics overview" />
+          <NavigationItem to="/helpdesk" label="Platform helpdesk" />
+        </nav>
+      </aside>
+      <main className="lg:pl-64">
+        <header className="flex h-16 items-center justify-between border-b border-clinic-line bg-white px-5 md:px-8">
+          <div>
+            <div className="text-xs text-clinic-ink/40">Secure administration</div>
+            <div className="text-sm font-semibold">Platform operations</div>
+          </div>
+          <div className="flex items-center gap-3">
+            {signOutError && <span role="alert" className="text-xs text-red-700">{signOutError}</span>}
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="text-sm font-medium text-clinic-ink/65 hover:text-clinic-ink"
+            >
+              Sign out
+            </button>
+          </div>
+        </header>
+        <nav
+          aria-label="Mobile platform navigation"
+          className="flex gap-2 overflow-x-auto border-b border-clinic-line bg-white px-5 py-3 lg:hidden"
+        >
+          <NavigationItem to="/admin" label="Analytics overview" />
+          <NavigationItem to="/helpdesk" label="Platform helpdesk" />
+        </nav>
+        <div className="mx-auto max-w-7xl px-5 py-8 md:px-8">{children}</div>
+      </main>
+    </div>
+  )
+}
+
+function Sidebar({
+  role,
+  platformAdmin,
+}: {
+  role: ClinicRole | null
+  platformAdmin: boolean
+}) {
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-clinic-line bg-white px-5 py-7 lg:block">
       <div className="mb-10">
@@ -552,6 +643,7 @@ function Sidebar({ role }: { role: ClinicRole | null }) {
       </div>
 
       <nav className="space-y-1">
+        {platformAdmin && <NavigationItem to="/admin" label="Platform Admin" />}
         <NavigationItem
           to="/dashboard"
           label="Dashboard"
@@ -665,12 +757,19 @@ function Header({
   )
 }
 
-function MobileNavigation({ role }: { role: ClinicRole | null }) {
+function MobileNavigation({
+  role,
+  platformAdmin,
+}: {
+  role: ClinicRole | null
+  platformAdmin: boolean
+}) {
   return (
     <nav
       aria-label="Mobile navigation"
       className="flex gap-2 overflow-x-auto border-b border-clinic-line bg-white px-5 py-3 lg:hidden"
     >
+      {platformAdmin && <NavigationItem to="/admin" label="Platform Admin" />}
       <NavigationItem
         to="/dashboard"
         label="Dashboard"

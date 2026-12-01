@@ -177,6 +177,8 @@ test('doctor delete action opens a prefilled request without deleting the patien
   await expect.poll(() => createdTicket).toMatchObject({
     category: 'data_deletion',
     patient_record_key: patientId,
+    target_collection: 'patients',
+    target_record_key: patientId,
   })
   expect(patientDeleteRequests).toBe(0)
 })

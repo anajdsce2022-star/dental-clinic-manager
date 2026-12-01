@@ -519,6 +519,23 @@ export function BillingPage({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      const invoiceId = searchParams.get('invoiceId')
+      if (invoiceId) {
+        const freshInvoices = loadInvoices()
+        setInvoices(freshInvoices)
+        const invoice = freshInvoices.find((item) => item.id === invoiceId)
+        if (invoice) {
+          openPayment(invoice)
+          const nextParams = new URLSearchParams(searchParams)
+          nextParams.delete('invoiceId')
+          nextParams.delete('patientId')
+          setSearchParams(nextParams, { replace: true })
+        } else {
+          setFormError('The requested invoice could not be found.')
+        }
+        return
+      }
+
       const patientIdParam = searchParams.get('patientId')
       const treatmentId = searchParams.get('treatmentId')
 
@@ -552,7 +569,11 @@ export function BillingPage({
           patientId: patientIdParam ?? '',
         })
         setShowForm(true)
-        setSearchParams({}, { replace: true })
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.delete('patientId')
+        nextParams.delete('treatmentId')
+        nextParams.delete('source')
+        setSearchParams(nextParams, { replace: true })
         return
       }
 
@@ -563,7 +584,11 @@ export function BillingPage({
       if (!patient) {
         setFormError('The selected patient could not be loaded into Billing.')
         setShowForm(true)
-        setSearchParams({}, { replace: true })
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.delete('patientId')
+        nextParams.delete('treatmentId')
+        nextParams.delete('source')
+        setSearchParams(nextParams, { replace: true })
         return
       }
 
@@ -579,7 +604,11 @@ export function BillingPage({
       })
       setFormError('')
       setShowForm(true)
-      setSearchParams({}, { replace: true })
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('patientId')
+      nextParams.delete('treatmentId')
+      nextParams.delete('source')
+      setSearchParams(nextParams, { replace: true })
     }, 0)
 
     return () => window.clearTimeout(timer)
@@ -963,8 +992,10 @@ export function BillingPage({
     if (!canDeleteRecords) {
       requestClinicRecordDeletion(navigate, {
         recordType: 'Invoice',
-        recordId: invoice.invoiceNumber || invoice.id,
+        recordId: invoice.id,
+        displayId: invoice.invoiceNumber || invoice.id,
         patientRecordKey: invoice.patientId,
+        collection: 'invoices',
       })
       return
     }

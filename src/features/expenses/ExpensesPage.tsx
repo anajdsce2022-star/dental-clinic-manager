@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
 import type { ClinicRole } from '../../lib/clinicAuthTypes'
 import { persistClinicData } from '../../lib/clinicDataStorage'
@@ -127,10 +127,11 @@ export function ExpensesPage({
   demoMode?: boolean
 }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const canDeleteRecords = demoMode || role === 'admin'
   const [expenses, setExpenses] = useState<Expense[]>(loadExpenses)
   const [showForm, setShowForm] = useState(false)
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => searchParams.get('expenseId') ?? '')
   const [categoryFilter, setCategoryFilter] = useState('All')
 
   const [date, setDate] = useState(todayISO())
@@ -163,6 +164,7 @@ export function ExpensesPage({
           expense.serviceOrProduct,
           expense.notes,
           expense.category,
+          expense.id,
         ].some((value) =>
           value.toLowerCase().includes(query),
         )
@@ -287,6 +289,7 @@ export function ExpensesPage({
       requestClinicRecordDeletion(navigate, {
         recordType: 'Expense record',
         recordId: expense.id,
+        collection: 'expenses',
       })
       return
     }
