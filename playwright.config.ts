@@ -41,6 +41,7 @@ export default defineConfig({
         '**/cloud-sync.spec.ts',
         '**/password-reset.spec.ts',
         '**/helpdesk.spec.ts',
+        '**/platform-admin.spec.ts',
       ],
       use: {
         ...devices['Desktop Chrome'],
@@ -53,6 +54,7 @@ export default defineConfig({
         '**/cloud-sync.spec.ts',
         '**/password-reset.spec.ts',
         '**/helpdesk.spec.ts',
+        '**/platform-admin.spec.ts',
       ],
       use: {
         ...devices['Desktop Chrome'],

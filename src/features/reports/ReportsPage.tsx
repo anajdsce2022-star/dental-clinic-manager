@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { useClinicAuth } from '../../lib/useClinicAuth'
+import { supabase } from '../../lib/supabase'
 
 type Patient = {
   id: string
@@ -144,6 +146,11 @@ function getExpiryStatus(expiryDate: string) {
 export function ReportsPage() {
   const [fromDate, setFromDate] = useState(getStartOfMonth)
   const [toDate, setToDate] = useState(todayISO)
+  const { session } = useClinicAuth()
+  const isPlatformAdmin = session?.user.app_metadata.platform_admin === true
+  const [emailing, setEmailing] = useState(false)
+  const [emailMessage, setEmailMessage] = useState('')
+  const [emailError, setEmailError] = useState('')
 
   const patients = useMemo(
     () => loadData<Patient>(PATIENTS_KEY),
@@ -398,6 +405,36 @@ export function ReportsPage() {
 
   const hasInvalidRange = fromDate > toDate
 
+  async function emailReport() {
+    if (!supabase || !session?.user.email) {
+      setEmailError('A signed-in account email is required to send this report.')
+      return
+    }
+    if (hasInvalidRange) {
+      setEmailError('Choose a valid report date range before emailing it.')
+      return
+    }
+
+    setEmailing(true)
+    setEmailMessage('')
+    setEmailError('')
+    try {
+      const { error } = await supabase.functions.invoke('email-clinic-report', {
+        body: { fromDate, toDate },
+      })
+      if (error) throw error
+      setEmailMessage(`A summary was sent to ${session.user.email}.`)
+    } catch (sendError) {
+      setEmailError(
+        sendError instanceof Error
+          ? sendError.message
+          : 'Could not email the report. Try again later.',
+      )
+    } finally {
+      setEmailing(false)
+    }
+  }
+
   return (
     <section className="space-y-6 print:space-y-4">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between print:hidden">
@@ -416,14 +453,37 @@ export function ReportsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={printReport}
-          className="rounded-xl border border-clinic-line bg-white px-5 py-3 text-sm font-semibold text-clinic-ink/70 hover:bg-clinic-paper"
-        >
-          Print Report
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={printReport}
+            className="rounded-xl border border-clinic-line bg-white px-5 py-3 text-sm font-semibold text-clinic-ink/70 hover:bg-clinic-paper"
+          >
+            Print Report
+          </button>
+          {session?.user.email && !isPlatformAdmin && (
+            <button
+              type="button"
+              onClick={() => void emailReport()}
+              disabled={emailing || hasInvalidRange}
+              className="rounded-xl bg-clinic-teal px-5 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {emailing ? 'Sending…' : 'Email to my account'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {emailMessage && (
+        <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+          {emailMessage}
+        </p>
+      )}
+      {emailError && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {emailError}
+        </p>
+      )}
 
       <div className="rounded-2xl border border-clinic-line bg-white p-5 shadow-sm print:hidden">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

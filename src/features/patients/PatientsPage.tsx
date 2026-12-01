@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { requestClinicRecordDeletion } from '../../lib/clinicDeletionRequests'
 import { jsPDF } from 'jspdf'
 import type { ClinicRole } from '../../lib/clinicAuthTypes'
@@ -404,23 +404,28 @@ function updateLinkedPatientNames(
 function hasLinkedPatientRecords(
   patientId: string,
 ) {
-  return LINKED_RECORD_KEYS.some((key) => {
+  return getLinkedPatientRecords(patientId).length > 0
+}
+
+function getLinkedPatientRecords(patientId: string) {
+  const sections = [
+    { key: APPOINTMENTS_STORAGE_KEY, collection: 'appointments' },
+    { key: 'joshi-dental-clinic-treatments', collection: 'treatments' },
+    { key: 'joshi-dental-clinic-invoices', collection: 'invoices' },
+  ] as const
+
+  return sections.flatMap(({ key, collection }) => {
     try {
       const saved = localStorage.getItem(key)
-
       const records = saved
         ? JSON.parse(saved)
         : []
-
-      return (
-        Array.isArray(records) &&
-        records.some(
-          (record) =>
-            record?.patientId === patientId,
-        )
-      )
+      if (!Array.isArray(records)) return []
+      return records
+        .filter((record) => record?.patientId === patientId && typeof record?.id === 'string')
+        .map((record) => ({ collection, recordKey: record.id }))
     } catch {
-      return false
+      return []
     }
   })
 }
@@ -978,6 +983,7 @@ export function PatientsPage({
   demoMode?: boolean
 }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const canDeletePatients = demoMode || role === 'admin'
 
   const [patients, setPatients] =
@@ -989,7 +995,12 @@ export function PatientsPage({
     )
 
   const [search, setSearch] =
-    useState('')
+    useState(() => {
+      const patientId = searchParams.get('patientId')
+      if (!patientId) return ''
+      const patient = loadPatients().find((item) => item.id === patientId)
+      return patient?.name ?? patientId
+    })
 
   const [showForm, setShowForm] =
     useState(false)
@@ -1471,6 +1482,7 @@ export function PatientsPage({
       recordId: patient.id,
       displayId: patient.patientNumber || patient.id,
       patientRecordKey: patient.id,
+      collection: 'patients',
     })
   }
 
@@ -1485,10 +1497,28 @@ export function PatientsPage({
         id,
       )
     ) {
+      const blockers = getLinkedPatientRecords(id)
+      const nextBlocker =
+        blockers.find((record) => record.collection === 'invoices') ??
+        blockers.find((record) => record.collection === 'treatments') ??
+        blockers[0]
+      const sectionPath = {
+        invoices: '/billing',
+        treatments: '/treatments',
+        appointments: '/appointments',
+      }[nextBlocker.collection]
+      const queryKey = {
+        invoices: 'invoiceId',
+        treatments: 'treatmentId',
+        appointments: 'appointmentId',
+      }[nextBlocker.collection]
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('patientId')
+      nextParams.set(queryKey, nextBlocker.recordKey)
       window.alert(
-        'This patient cannot be deleted while appointments, treatments, or invoices are linked to the record.',
+        `This patient cannot be deleted while linked ${nextBlocker.collection} data remains. Opening the linked ${nextBlocker.collection} record for review.`,
       )
-
+      navigate(`${sectionPath}?${nextParams.toString()}`)
       return
     }
 

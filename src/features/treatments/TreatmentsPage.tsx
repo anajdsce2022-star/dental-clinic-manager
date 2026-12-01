@@ -931,10 +931,26 @@ export function TreatmentsPage({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      const treatmentId = searchParams.get('treatmentId')
+      if (treatmentId) {
+        const treatment = treatments.find((item) => item.id === treatmentId)
+        if (treatment) {
+          openEditTreatment(treatment)
+          const nextParams = new URLSearchParams(searchParams)
+          nextParams.delete('treatmentId')
+          setSearchParams(nextParams, { replace: true })
+        } else {
+          setFormError('The requested treatment record could not be found.')
+        }
+        return
+      }
+
       const patientId = searchParams.get('patientId')
       if (!patientId) return
       if (!patients.some((p) => p.id === patientId)) {
-        setSearchParams({}, { replace: true })
+        const nextParams = new URLSearchParams(searchParams)
+        nextParams.delete('patientId')
+        setSearchParams(nextParams, { replace: true })
         return
       }
       setEditingId(null)
@@ -942,11 +958,13 @@ export function TreatmentsPage({
       setFormError('')
       setInventoryWarnings([])
       setShowForm(true)
-      setSearchParams({}, { replace: true })
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('patientId')
+      setSearchParams(nextParams, { replace: true })
     }, 0)
 
     return () => window.clearTimeout(timer)
-  }, [patients, searchParams, setSearchParams])
+  }, [patients, searchParams, setSearchParams, treatments])
 
   function openNewTreatment() {
     setEditingId(null)
@@ -1474,7 +1492,23 @@ export function TreatmentsPage({
         recordType: 'Treatment',
         recordId: treatment.id,
         patientRecordKey: treatment.patientId,
+        collection: 'treatments',
       })
+      return
+    }
+
+    const linkedInvoice = loadInvoices().find((invoice) =>
+      invoice.items.some((item) => item.treatmentId === treatment.id),
+    )
+    if (linkedInvoice) {
+      window.alert(
+        `This treatment is linked to invoice ${linkedInvoice.invoiceNumber}. Review the invoice before deleting the treatment.`,
+      )
+      const nextParams = new URLSearchParams(searchParams)
+      nextParams.delete('treatmentId')
+      nextParams.delete('patientId')
+      nextParams.set('invoiceId', linkedInvoice.id)
+      navigate(`/billing?${nextParams.toString()}`)
       return
     }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { FormEvent, ReactNode } from 'react'
 import {
   AlertTriangle,
@@ -717,10 +718,11 @@ function loadInventoryHistory() {
 }
 
 export function InventoryPage() {
+  const [searchParams] = useSearchParams()
   const [items, setItems] = useState<InventoryItem[]>(loadInventoryItems)
   const [history, setHistory] = useState<StockAction[]>(loadInventoryHistory)
 
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(() => searchParams.get('itemId') ?? '')
   const [categoryFilter, setCategoryFilter] = useState('All')
   const [statusFilter, setStatusFilter] = useState('Active')
 
@@ -873,6 +875,7 @@ export function InventoryPage() {
 
       const matchesSearch =
         !searchTerm ||
+        normalizeText(item.id).includes(searchTerm) ||
         normalizeText(item.name).includes(searchTerm) ||
         normalizeText(item.category).includes(searchTerm) ||
         normalizeText(item.supplier).includes(searchTerm)

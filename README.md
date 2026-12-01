@@ -29,9 +29,12 @@ The browser keeps a local cache for the existing screens; old browser data is
 not imported into the cloud.
 
 The initial Supabase database schema and admin/doctor row-access policies are
-in `supabase/migrations/20261128000000_clinic_data_and_access.sql`. This is a
-backend foundation. The app now has a Supabase email/password sign-in page and
-checks the signed-in user's clinic membership and role.
+in `supabase/migrations/20261128000000_clinic_data_and_access.sql`. The
+`20261130000000_private_clinics_and_platform_admin.sql` migration gives each
+account a private clinic tenant, retains the existing shared records with the
+named platform admin, and provisions a private clinic for new accounts. Tenants
+share one Postgres database but are isolated by clinic ID and row-level
+security; this is not a separate database server for every account.
 
 Helpdesk tickets, replies, and status history use separate tables defined in
 `supabase/migrations/20261129000000_helpdesk_tickets.sql`. Doctors can create
@@ -43,44 +46,57 @@ submitting it does not delete data.
 
 1. Create a Supabase project and choose a region appropriate for the clinic.
    Confirm the provider's current data-location, backup, and free-plan terms.
-2. Apply `20261128000000_clinic_data_and_access.sql`, then
-   `20261129000000_helpdesk_tickets.sql`, in that order in the Supabase SQL
-   Editor. Apply the helpdesk migration before deploying a build that includes
-   the Helpdesk page.
-3. Disable public sign-up. Create the named admin and doctor accounts from the
-   Supabase dashboard.
-4. Assign membership from the SQL Editor, replacing the example emails:
-
-   ```sql
-   insert into public.clinic_members (clinic_id, user_id, role)
-   select '00000000-0000-4000-8000-000000000001', id, 'admin'
-   from auth.users
-   where email = 'admin@example.com'
-   on conflict (clinic_id, user_id) do update set role = excluded.role;
-
-   insert into public.clinic_members (clinic_id, user_id, role)
-   select '00000000-0000-4000-8000-000000000001', id, 'doctor'
-   from auth.users
-   where email = 'doctor@example.com'
-   on conflict (clinic_id, user_id) do update set role = excluded.role;
-   ```
-
-5. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and
+2. Apply these migrations in order in the Supabase SQL Editor:
+   `20261128000000_clinic_data_and_access.sql`,
+   `20261129000000_helpdesk_tickets.sql`, then
+   `20261130000000_private_clinics_and_platform_admin.sql`. The last migration
+   expects exactly one active admin membership in the seeded Joshi clinic. It
+   keeps existing clinic records with that admin and gives other existing
+   accounts empty private clinics. Review and back up your database before
+   applying it.
+3. Keep public sign-up disabled and create accounts from the Supabase
+   dashboard. Each new auth account is automatically assigned its own private
+   clinic with the doctor role. The platform admin account is identified by the
+   server-managed `platform_admin` app-metadata claim; the migration enables it
+   for the existing active clinic admin. Sign out and back in after applying
+   the migration so the refreshed auth token contains the claim.
+4. Copy `.env.example` to `.env.local` and set `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUBLISHABLE_KEY` from the Supabase project settings. Never
    put a service-role or secret key in a `VITE_` variable.
-6. To use password recovery locally, add the app's local URL to Supabase
+5. To use password recovery locally, add the app's local URL to Supabase
    Authentication URL Configuration's redirect allow list:
    `http://localhost:5173/dental-clinic-manager/**` and
    `http://127.0.0.1:5173/dental-clinic-manager/**`.
 
-The database permits admins to manage memberships and clinic records.
-Doctors can read, create, and update the app's configured record collections,
-but cannot delete records or manage memberships. Database changes are audited
-without copying the record contents into the audit log. Admins can update
-ticket status and priority; doctors cannot change ticket ownership, status, or
-priority. The helpdesk does not provide a patient-record deletion override:
-admins must review and handle such requests through the clinic's approved
-process.
+Platform admins have a separate operations dashboard, cross-clinic analytics,
+audit history, and a global helpdesk queue. Clinic records remain separated by
+row-level security. Regular accounts cannot access platform administration.
+Clinic doctors can read, create, and update their own clinic's configured
+records, but cannot delete records or manage memberships. Database changes are
+audited without copying record contents into the audit log.
+
+Helpdesk requests can name the affected section and record ID. Admin links open
+the requested clinic workspace and record; patient deletion checks for linked
+invoices first, then treatments and appointments, and redirects the admin to
+the next linked record instead of leaving orphaned data.
+
+### Emailing a report to the signed-in account
+
+The report email function sends an aggregate summary only to the authenticated
+account's verified Supabase email. The recipient cannot be supplied by the
+browser, and the function derives the clinic from that account's own active
+membership; it does not accept a clinic ID or patient-level details. Delivery
+uses Resend, so configure an approved sender domain and the function secrets
+before enabling the feature:
+
+```sh
+supabase functions deploy email-clinic-report
+supabase secrets set RESEND_API_KEY=your-resend-api-key REPORT_FROM_EMAIL=reports@example.com
+```
+
+Keep the Resend key only in Supabase function secrets. The email button remains
+unavailable until the account has an email and reports are sent only after the
+user requests them.
 
 ### Deploy the PWA to GitHub Pages
 

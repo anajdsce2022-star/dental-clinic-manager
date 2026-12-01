@@ -1079,6 +1079,7 @@ export function AppointmentsPage({
         recordType: 'Appointment',
         recordId: appointment.id,
         patientRecordKey: appointment.patientId,
+        collection: 'appointments',
       })
       return
     }
