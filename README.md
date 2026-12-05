@@ -52,11 +52,13 @@ records include an FDI tooth selector and a printable plan/visit summary with
 clinician-entered prescription or instructions; the app does not generate
 clinical recommendations.
 
-On first sign-in, a clinic still named `Private clinic` must be named before
-its workspace opens. The name is saved once through a membership-scoped
-database function, appears in clinic branding, and is already included in the
-platform-admin clinic list. This setup is enabled by
-`supabase/migrations/20261202000000_clinic_name_setup.sql`.
+Before a regular clinic account enters its workspace, it must complete
+one-time clinic naming. This also applies to existing accounts whose clinics
+already have a name. The name is saved through a membership-scoped database
+function, appears in clinic branding, and is included in the platform-admin
+clinic list. This setup is enabled by
+`supabase/migrations/20261202000000_clinic_name_setup.sql` and
+`supabase/migrations/20261203000000_clinic_name_setup_status.sql`.
 
 ### Prepare a Supabase project
 
@@ -67,7 +69,8 @@ platform-admin clinic list. This setup is enabled by
    `20261129000000_helpdesk_tickets.sql`, then
    `20261130000000_private_clinics_and_platform_admin.sql`, then
    `20261201000000_appointment_waitlist_collection.sql`, then
-   `20261202000000_clinic_name_setup.sql`. The private-clinic migration
+   `20261202000000_clinic_name_setup.sql`, then
+   `20261203000000_clinic_name_setup_status.sql`. The private-clinic migration
    expects exactly one active admin membership in the seeded Joshi clinic. It
    keeps existing clinic records with that admin and gives other existing
    accounts empty private clinics. Review and back up your database before

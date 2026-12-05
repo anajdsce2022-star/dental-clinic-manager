@@ -44,7 +44,11 @@ async function mockAuthAndMembership(page: import('@playwright/test').Page) {
 
   await page.route('**/rest/v1/clinics**', async (route) => {
     await route.fulfill({
-      json: { id: clinicId, name: 'Joshi Dental Clinic' },
+      json: {
+        id: clinicId,
+        name: 'Joshi Dental Clinic',
+        clinic_name_setup_complete: true,
+      },
     })
   })
 }
@@ -190,18 +194,26 @@ test('syncs cancellation waitlist entries to the clinic-scoped collection', asyn
   })
 })
 
-test('requires a one-time clinic name while the tenant has its default name', async ({
+test('requires a one-time clinic name even when an existing clinic already has a name', async ({
   page,
 }) => {
-  let clinicName = 'Private clinic'
+  let clinicName = 'Existing clinic name'
+  let clinicNameSetupComplete = false
   let nameRequest: Record<string, unknown> | null = null
   await mockAuthAndMembership(page)
   await page.route('**/rest/v1/clinics**', async (route) => {
-    await route.fulfill({ json: { id: clinicId, name: clinicName } })
+    await route.fulfill({
+      json: {
+        id: clinicId,
+        name: clinicName,
+        clinic_name_setup_complete: clinicNameSetupComplete,
+      },
+    })
   })
   await page.route('**/rest/v1/rpc/set_my_clinic_name', async (route) => {
     nameRequest = route.request().postDataJSON() as Record<string, unknown>
     clinicName = String(nameRequest.p_name)
+    clinicNameSetupComplete = true
     await route.fulfill({ json: null })
   })
   await page.route('**/rest/v1/clinic_records**', async (route) => {

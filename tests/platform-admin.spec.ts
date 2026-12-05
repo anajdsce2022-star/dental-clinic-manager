@@ -62,6 +62,7 @@ async function mockUser(
         json: [{
           id: clinicId,
           name: 'Bright Smile Dental Clinic',
+          clinic_name_setup_complete: true,
           created_at: now,
         }],
       })

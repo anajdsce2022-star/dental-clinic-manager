@@ -5,6 +5,7 @@ export type ClinicRole = 'admin' | 'doctor'
 export type ClinicMembership = {
   clinicId: string
   clinicName: string
+  clinicNameSetupComplete: boolean
   role: ClinicRole
 }
 
