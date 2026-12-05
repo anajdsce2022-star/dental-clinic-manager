@@ -89,7 +89,11 @@ async function mockAuthAndMembership(
 
   await page.route('**/rest/v1/clinics**', async (route) => {
     await route.fulfill({
-      json: { id: clinicId, name: 'Joshi Dental Clinic' },
+      json: {
+        id: clinicId,
+        name: 'Joshi Dental Clinic',
+        clinic_name_setup_complete: true,
+      },
     })
   })
 }

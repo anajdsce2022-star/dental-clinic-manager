@@ -379,7 +379,7 @@ function App() {
       )
     }
 
-    if (!platformAdmin && membership.clinicName === 'Private clinic') {
+    if (!platformAdmin && !membership.clinicNameSetupComplete) {
       return <ClinicNameSetupPage onComplete={setClinicName} />
     }
 

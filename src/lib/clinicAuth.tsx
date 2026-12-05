@@ -109,7 +109,7 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
 
         const { data: clinic, error: clinicError } = await client
           .from('clinics')
-          .select('name')
+          .select('name, clinic_name_setup_complete')
           .eq('id', data.clinic_id)
           .maybeSingle()
 
@@ -128,6 +128,8 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
           membership: {
             clinicId: data.clinic_id,
             clinicName: clinic.name,
+            clinicNameSetupComplete:
+              clinic.clinic_name_setup_complete === true,
             role: data.role,
           },
           error: null,
@@ -208,7 +210,11 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
           }
           return {
             ...current,
-            membership: { ...current.membership, clinicName: name },
+            membership: {
+              ...current.membership,
+              clinicName: name,
+              clinicNameSetupComplete: true,
+            },
           }
         })
       },
