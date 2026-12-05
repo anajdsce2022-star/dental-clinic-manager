@@ -13,6 +13,7 @@ type CollectionDefinition = {
 const collections: CollectionDefinition[] = [
   { storageKey: `${clinicDataPrefix}patients`, collection: 'patients', kind: 'records' },
   { storageKey: `${clinicDataPrefix}appointments`, collection: 'appointments', kind: 'records' },
+  { storageKey: `${clinicDataPrefix}appointment-waitlist`, collection: 'appointment_waitlist', kind: 'records' },
   { storageKey: `${clinicDataPrefix}treatments`, collection: 'treatments', kind: 'records' },
   { storageKey: `${clinicDataPrefix}treatment-catalogue`, collection: 'treatment_catalogue', kind: 'records' },
   { storageKey: `${clinicDataPrefix}invoices`, collection: 'invoices', kind: 'records' },

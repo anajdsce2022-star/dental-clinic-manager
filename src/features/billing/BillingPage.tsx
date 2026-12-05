@@ -474,9 +474,11 @@ function escapeHtml(value: string): string {
 export function BillingPage({
   role,
   demoMode = false,
+  clinicName = 'Joshi Dental Clinic',
 }: {
   role: ClinicRole | null
   demoMode?: boolean
+  clinicName?: string
 }) {
   const navigate = useNavigate()
   const canDeleteRecords = demoMode || role === 'admin'
@@ -1029,7 +1031,7 @@ export function BillingPage({
     const status = invoice.paymentStatus === 'Paid' ? 'Fully paid' : 'Partially paid'
 
     const message = [
-      'Payment update from Joshi Dental Clinic',
+      `Payment update from ${clinicName}`,
       '',
       `Invoice: ${invoice.invoiceNumber}`,
       `Total invoice: ₹${invoice.total.toLocaleString('en-IN')}`,
@@ -1038,7 +1040,7 @@ export function BillingPage({
       `Payment status: ${status}`,
       `Mode of payment: ${invoice.paymentMethod ?? 'Not recorded'}`,
       '',
-      'Thank you for choosing Joshi Dental Clinic.',
+      `Thank you for choosing ${clinicName}.`,
     ].join('\n')
 
     const url = getWhatsAppUrl(patient.phone, message)
@@ -1069,7 +1071,7 @@ export function BillingPage({
 
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(20)
-    doc.text('JOSHI DENTAL CLINIC', pageWidth / 2, y, {
+    doc.text(clinicName.toUpperCase(), pageWidth / 2, y, {
       align: 'center',
     })
 
@@ -1383,7 +1385,7 @@ export function BillingPage({
     doc.setTextColor(100)
 
     doc.text(
-      'Thank you for choosing JOSHI DENTAL CLINIC.',
+      `Thank you for choosing ${clinicName.toUpperCase()}.`,
       pageWidth / 2,
       y,
       { align: 'center' },
@@ -1446,7 +1448,7 @@ export function BillingPage({
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${invoice.invoiceNumber} - JOSHI DENTAL CLINIC</title>
+          <title>${escapeHtml(invoice.invoiceNumber)} - ${escapeHtml(clinicName.toUpperCase())}</title>
 
           <style>
             body {
@@ -1589,7 +1591,7 @@ export function BillingPage({
         <body>
           <div class="header">
             <div class="clinic">
-              JOSHI DENTAL CLINIC
+              ${escapeHtml(clinicName.toUpperCase())}
             </div>
 
             <div class="doctor">
@@ -1798,7 +1800,7 @@ export function BillingPage({
 
           <div class="footer">
             Thank you for choosing
-            JOSHI DENTAL CLINIC.
+            ${escapeHtml(clinicName.toUpperCase())}.
           </div>
 
           <script>

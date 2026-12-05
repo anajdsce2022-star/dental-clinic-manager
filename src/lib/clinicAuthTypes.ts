@@ -4,6 +4,7 @@ export type ClinicRole = 'admin' | 'doctor'
 
 export type ClinicMembership = {
   clinicId: string
+  clinicName: string
   role: ClinicRole
 }
 
@@ -18,5 +19,6 @@ export type ClinicAuthContextValue = {
   signIn: (email: string, password: string) => Promise<void>
   requestPasswordReset: (email: string) => Promise<void>
   updatePassword: (password: string) => Promise<void>
+  setClinicName: (name: string) => void
   signOut: () => Promise<void>
 }

@@ -42,6 +42,22 @@ tickets and read/reply to their own; admins can read and manage all clinic
 tickets. A doctor's patient-deletion action opens a prefilled support request;
 submitting it does not delete data.
 
+The staff-managed appointment cancellation waitlist is stored in each clinic's
+`clinic_records` tenant and is enabled by
+`supabase/migrations/20261201000000_appointment_waitlist_collection.sql`.
+There is no patient-facing booking link. Appointment reminders and
+confirmations open prefilled WhatsApp messages for staff to review and send;
+the app does not send messages automatically or track delivery. Treatment
+records include an FDI tooth selector and a printable plan/visit summary with
+clinician-entered prescription or instructions; the app does not generate
+clinical recommendations.
+
+On first sign-in, a clinic still named `Private clinic` must be named before
+its workspace opens. The name is saved once through a membership-scoped
+database function, appears in clinic branding, and is already included in the
+platform-admin clinic list. This setup is enabled by
+`supabase/migrations/20261202000000_clinic_name_setup.sql`.
+
 ### Prepare a Supabase project
 
 1. Create a Supabase project and choose a region appropriate for the clinic.
@@ -49,7 +65,9 @@ submitting it does not delete data.
 2. Apply these migrations in order in the Supabase SQL Editor:
    `20261128000000_clinic_data_and_access.sql`,
    `20261129000000_helpdesk_tickets.sql`, then
-   `20261130000000_private_clinics_and_platform_admin.sql`. The last migration
+   `20261130000000_private_clinics_and_platform_admin.sql`, then
+   `20261201000000_appointment_waitlist_collection.sql`, then
+   `20261202000000_clinic_name_setup.sql`. The private-clinic migration
    expects exactly one active admin membership in the seeded Joshi clinic. It
    keeps existing clinic records with that admin and gives other existing
    accounts empty private clinics. Review and back up your database before
@@ -87,16 +105,32 @@ account's verified Supabase email. The recipient cannot be supplied by the
 browser, and the function derives the clinic from that account's own active
 membership; it does not accept a clinic ID or patient-level details. Delivery
 uses Resend, so configure an approved sender domain and the function secrets
-before enabling the feature:
+before enabling the feature. GitHub Pages deployment alone does not deploy the
+Edge Function or configure email delivery.
 
-```sh
-supabase functions deploy email-clinic-report
-supabase secrets set RESEND_API_KEY=your-resend-api-key REPORT_FROM_EMAIL=reports@example.com
-```
+1. In Resend, verify a sender domain and choose a sender address on that
+   verified domain.
+2. In the Supabase Dashboard, open **Edge Functions → Secrets** and add
+   `RESEND_API_KEY` (the Resend API key) and `REPORT_FROM_EMAIL` (for example,
+   `reports@example.com`). Do not put either value in chat, frontend
+   environment variables, or GitHub Pages secrets.
+3. Deploy `email-clinic-report` to the same Supabase project. Install the
+   Supabase CLI, authenticate, link the project using its project reference,
+   then deploy:
 
-Keep the Resend key only in Supabase function secrets. The email button remains
-unavailable until the account has an email and reports are sent only after the
-user requests them.
+   ```sh
+   supabase login
+   supabase link --project-ref <project-ref>
+   supabase functions deploy email-clinic-report
+   ```
+
+4. Sign in to the clinic app and use **Reports → Email to my account**. If
+   delivery fails, verify the function deployment, both Supabase secrets, the
+   verified sender, and the function logs in the Supabase Dashboard.
+
+Keep the Resend key only in Supabase function secrets. The email button is
+available only to a signed-in account with an email, and reports are sent only
+after the user requests them.
 
 ### Deploy the PWA to GitHub Pages
 

@@ -106,6 +106,7 @@ type Treatment = {
   startDate: string
   nextVisit: string
   notes: string
+  prescription?: string
   createdAt: string
   progressHistory?: TreatmentProgressHistory[]
   whatsappHistory?: TreatmentWhatsAppHistory[]
@@ -292,6 +293,7 @@ type TreatmentForm = {
   startDate: string
   nextVisit: string
   notes: string
+  prescription: string
 }
 
 const emptyForm = {
@@ -306,6 +308,33 @@ const emptyForm = {
   startDate: '',
   nextVisit: '',
   notes: '',
+  prescription: '',
+}
+
+const FDI_TOOTH_ROWS = [
+  ['18', '17', '16', '15', '14', '13', '12', '11', '21', '22', '23', '24', '25', '26', '27', '28'],
+  ['55', '54', '53', '52', '51', '61', '62', '63', '64', '65'],
+  ['85', '84', '83', '82', '81', '71', '72', '73', '74', '75'],
+  ['48', '47', '46', '45', '44', '43', '42', '41', '31', '32', '33', '34', '35', '36', '37', '38'],
+]
+
+const FDI_TOOTH_ORDER = FDI_TOOTH_ROWS.flat()
+
+function updateFdiToothSelection(value: string, tooth: string) {
+  const tokens = value
+    .split(/[,\s;]+/)
+    .map((token) => token.trim())
+    .filter(Boolean)
+  const selected = new Set(tokens.filter((token) => FDI_TOOTH_ORDER.includes(token)))
+  const otherValues = tokens.filter((token) => !FDI_TOOTH_ORDER.includes(token))
+
+  if (selected.has(tooth)) selected.delete(tooth)
+  else selected.add(tooth)
+
+  return [
+    ...otherValues,
+    ...Array.from(selected).sort((left, right) => Number(left) - Number(right)),
+  ].join(', ')
 }
 
 function getLocalDateString() {
@@ -516,6 +545,7 @@ function loadTreatments(): Treatment[] {
         startDate: typeof r.startDate === 'string' && isValidDateString(r.startDate) ? r.startDate : '',
         nextVisit: typeof r.nextVisit === 'string' && isValidDateString(r.nextVisit) ? r.nextVisit : '',
         notes: typeof r.notes === 'string' ? r.notes : '',
+        prescription: typeof r.prescription === 'string' ? r.prescription : '',
         createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
         progressHistory: loadProgressHistory(r.progressHistory),
         inventoryUsageApplied: r.inventoryUsageApplied === true,
@@ -815,9 +845,11 @@ function applyInventoryForTreatment(
 export function TreatmentsPage({
   role,
   demoMode = false,
+  clinicName = 'Joshi Dental Clinic',
 }: {
   role: ClinicRole | null
   demoMode?: boolean
+  clinicName?: string
 }) {
   const navigate = useNavigate()
   const canDeleteRecords = demoMode || role === 'admin'
@@ -850,6 +882,7 @@ export function TreatmentsPage({
   const [progressNextVisit, setProgressNextVisit] = useState('')
   const [progressNextVisitTime, setProgressNextVisitTime] = useState('')
   const [historyTreatment, setHistoryTreatment] = useState<Treatment | null>(null)
+  const [printTreatment, setPrintTreatment] = useState<Treatment | null>(null)
 
   const progressDaySlots = useMemo(
     () => getTreatmentDaySlots(progressNextVisit, appointments),
@@ -892,6 +925,18 @@ export function TreatmentsPage({
       window.removeEventListener('resize', closeMenu)
     }
   }, [statusMenuId])
+
+  useEffect(() => {
+    if (!printTreatment) return
+    const timer = window.setTimeout(() => window.print(), 0)
+    return () => window.clearTimeout(timer)
+  }, [printTreatment])
+
+  useEffect(() => {
+    const clearPrintTreatment = () => setPrintTreatment(null)
+    window.addEventListener('afterprint', clearPrintTreatment)
+    return () => window.removeEventListener('afterprint', clearPrintTreatment)
+  }, [])
 
   useEffect(() => {
     persistClinicData(CATALOGUE_STORAGE_KEY, JSON.stringify(
@@ -1019,6 +1064,7 @@ export function TreatmentsPage({
       startDate: treatment.startDate,
       nextVisit: treatment.nextVisit,
       notes: treatment.notes,
+      prescription: treatment.prescription || '',
     })
     setInventoryWarnings(treatment.inventoryWarnings || [])
     setFormError('')
@@ -1128,6 +1174,7 @@ export function TreatmentsPage({
           startDate: form.startDate,
           nextVisit: form.nextVisit,
           notes: form.notes.trim(),
+          prescription: form.prescription.trim(),
           progressHistory: oldTreatment?.progressHistory || [],
           inventoryUsageApplied: usageApplied,
           inventoryWarnings: warnings,
@@ -1149,6 +1196,7 @@ export function TreatmentsPage({
         startDate: form.startDate,
         nextVisit: form.nextVisit,
         notes: form.notes.trim(),
+        prescription: form.prescription.trim(),
         createdAt: now,
         progressHistory: [],
         whatsappHistory: (() => {
@@ -1558,7 +1606,7 @@ export function TreatmentsPage({
       })
 
       const message = [
-        'Welcome to Joshi Dental Clinic.',
+        `Welcome to ${clinicName}.`,
         'Your appointment is booked.',
         `Patient ID: ${patient.patientNumber || 'Not assigned'}.`,
         `Date: ${appointmentDate} at ${formatTime(appointment.time)}.`,
@@ -1618,7 +1666,7 @@ export function TreatmentsPage({
       })
 
       message = [
-        'Welcome to Joshi Dental Clinic.',
+        `Welcome to ${clinicName}.`,
         'Your appointment is booked.',
         `Patient ID: ${patient.patientNumber || 'Not assigned'}.`,
         `Date: ${appointmentDate} at ${formatTime(appointment.time)}.`,
@@ -1643,7 +1691,7 @@ export function TreatmentsPage({
           'Your treatment status has been updated to Partially completed.',
           `Hence, your new schedule is as follows: ${schedule}.`,
           '',
-          'Thanks for choosing Joshi Dental Clinic.',
+          `Thanks for choosing ${clinicName}.`,
         ].join('\n')
       } else if (liveTreatment.status === 'Completed') {
         const invoices = loadInvoices()
@@ -1665,7 +1713,7 @@ export function TreatmentsPage({
         const remaining = Math.max(0, invoice.total - amountPaid)
 
         message = [
-          'Your treatment is completed. Thanks for choosing Joshi Dental Clinic.',
+          `Your treatment is completed. Thanks for choosing ${clinicName}.`,
           `Total invoice generated: ₹${invoice.total.toLocaleString('en-IN')}`,
           `Amount paid: ₹${amountPaid.toLocaleString('en-IN')}`,
           `Remaining amount: ₹${remaining.toLocaleString('en-IN')}`,
@@ -1675,7 +1723,7 @@ export function TreatmentsPage({
       } else {
         message = [
           `Your treatment status has been updated to ${liveTreatment.status}.`,
-          'Thanks for choosing Joshi Dental Clinic.',
+          `Thanks for choosing ${clinicName}.`,
         ].join('\n')
       }
 
@@ -1838,6 +1886,10 @@ export function TreatmentsPage({
                             title={canSendTreatmentWhatsApp(treatment) ? 'Open the latest WhatsApp message' : 'No new status change to send'}
                             className="rounded-lg border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 hover:bg-green-50 disabled:cursor-not-allowed disabled:opacity-40">
                             WhatsApp
+                          </button>
+                          <button type="button" onClick={() => setPrintTreatment(treatment)}
+                            className="rounded-lg border border-clinic-line px-3 py-2 text-xs font-semibold text-clinic-ink/70 hover:bg-clinic-paper">
+                            Print
                           </button>
                           <button type="button" onClick={() => openEditTreatment(treatment)}
                             className="rounded-lg border border-clinic-line px-3 py-2 text-xs font-semibold hover:bg-clinic-paper">
@@ -2263,6 +2315,66 @@ export function TreatmentsPage({
                 </Field>
               </div>
 
+              <div className="rounded-2xl border border-clinic-line bg-clinic-paper/50 p-4">
+                <div>
+                  <p className="text-sm font-semibold text-clinic-ink">
+                    FDI tooth chart
+                  </p>
+                  <p className="mt-1 text-xs text-clinic-ink/50">
+                    Select one or more teeth. Selection records tooth numbers
+                    only; it does not provide a diagnosis.
+                  </p>
+                </div>
+                <div className="mt-4 space-y-3">
+                  {FDI_TOOTH_ROWS.map((row, rowIndex) => {
+                    const rowLabel = [
+                      'Permanent teeth · upper',
+                      'Primary teeth · upper',
+                      'Primary teeth · lower',
+                      'Permanent teeth · lower',
+                    ][rowIndex]
+                    const selectedTeeth = new Set(
+                      form.tooth.split(/[,\s;]+/).map((token) => token.trim()),
+                    )
+                    return (
+                      <div key={rowLabel}>
+                        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-clinic-ink/40">
+                          {rowLabel}
+                        </p>
+                        <div
+                          className="grid gap-1"
+                          style={{
+                            gridTemplateColumns: `repeat(${row.length}, minmax(0, 1fr))`,
+                          }}
+                        >
+                          {row.map((tooth) => (
+                            <button
+                              key={tooth}
+                              type="button"
+                              aria-label={`FDI tooth ${tooth}`}
+                              aria-pressed={selectedTeeth.has(tooth)}
+                              onClick={() =>
+                                setForm((current) => ({
+                                  ...current,
+                                  tooth: updateFdiToothSelection(current.tooth, tooth),
+                                }))
+                              }
+                              className={`rounded-md border px-1 py-2 text-xs font-semibold transition ${
+                                selectedTeeth.has(tooth)
+                                  ? 'border-clinic-teal bg-clinic-teal text-white'
+                                  : 'border-clinic-line bg-white text-clinic-ink/70 hover:border-clinic-teal'
+                              }`}
+                            >
+                              {tooth}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
               {form.treatmentName && (
                 <div className="rounded-2xl border border-clinic-teal/20 bg-clinic-teal/5 p-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2331,6 +2443,22 @@ export function TreatmentsPage({
                   placeholder="Add relevant clinical notes..." maxLength={5000} className="input-field resize-none" />
               </Field>
 
+              <Field label="Prescription / instructions (clinician-authored)">
+                <textarea
+                  rows={4}
+                  value={form.prescription}
+                  onChange={(e) =>
+                    setForm((current) => ({ ...current, prescription: e.target.value }))
+                  }
+                  placeholder="Enter only instructions or a prescription reviewed and approved by the clinician."
+                  maxLength={5000}
+                  className="input-field resize-none"
+                />
+                <span className="mt-1 block text-xs text-clinic-ink/45">
+                  The app does not generate medication or treatment recommendations.
+                </span>
+              </Field>
+
               <div className="flex justify-end gap-3 border-t border-clinic-line pt-5">
                 <button type="button" onClick={closeForm} className="rounded-xl border border-clinic-line px-5 py-3 text-sm font-semibold hover:bg-clinic-paper">Cancel</button>
                 <button type="submit" className="rounded-xl bg-clinic-teal px-5 py-3 text-sm font-semibold text-white hover:opacity-90">
@@ -2340,6 +2468,89 @@ export function TreatmentsPage({
             </form>
           </div>
         </div>
+      )}
+
+      {printTreatment && (
+        <>
+          <style>{`
+            @media print {
+              body * { visibility: hidden !important; }
+              .treatment-print-document,
+              .treatment-print-document * { visibility: visible !important; }
+              .treatment-print-document {
+                display: block !important;
+                position: absolute !important;
+                inset: 0 !important;
+                width: 100% !important;
+                padding: 28px !important;
+                color: #172b35 !important;
+                background: #fff !important;
+              }
+            }
+          `}</style>
+          <article className="treatment-print-document hidden print:block">
+            <header className="border-b border-slate-300 pb-4">
+              <p className="text-sm font-semibold uppercase tracking-wide">
+                {clinicName}
+              </p>
+              <h1 className="mt-2 text-2xl font-bold">
+                Treatment plan and visit summary
+              </h1>
+              <p className="mt-1 text-sm">
+                Printed {new Date().toLocaleDateString('en-IN')}
+              </p>
+            </header>
+            <section className="mt-5 grid grid-cols-2 gap-3 text-sm">
+              <p><strong>Patient:</strong> {printTreatment.patientName}</p>
+              <p><strong>Plan item:</strong> {printTreatment.treatmentName}</p>
+              <p><strong>Tooth / teeth (FDI):</strong> {printTreatment.tooth || '—'}</p>
+              <p><strong>Status:</strong> {printTreatment.status}</p>
+              <p><strong>Diagnosis:</strong> {printTreatment.diagnosis || '—'}</p>
+              <p><strong>Visits:</strong> {printTreatment.completedVisits} / {printTreatment.plannedVisits}</p>
+              <p><strong>Start date:</strong> {printTreatment.startDate ? formatDate(printTreatment.startDate) : '—'}</p>
+              <p><strong>Next visit:</strong> {printTreatment.nextVisit ? formatDate(printTreatment.nextVisit) : '—'}</p>
+            </section>
+            <section className="mt-6 border-t border-slate-300 pt-4">
+              <h2 className="font-semibold">Prescription / clinician-authored instructions</h2>
+              <p className="mt-2 whitespace-pre-wrap text-sm">
+                {printTreatment.prescription || 'No clinician-authored prescription or instructions recorded.'}
+              </p>
+            </section>
+            <section className="mt-6 border-t border-slate-300 pt-4">
+              <h2 className="font-semibold">Clinical notes</h2>
+              <p className="mt-2 whitespace-pre-wrap text-sm">
+                {printTreatment.notes || 'No clinical notes recorded.'}
+              </p>
+            </section>
+            <section className="mt-6 border-t border-slate-300 pt-4">
+              <h2 className="font-semibold">Visit / progress history</h2>
+              {printTreatment.progressHistory?.length ? (
+                <ul className="mt-2 space-y-2 text-sm">
+                  {printTreatment.progressHistory.map((entry) => (
+                    <li key={entry.id}>
+                      <strong>
+                        {new Date(entry.changedAt).toLocaleDateString('en-IN')}
+                      </strong>
+                      {' · '}{entry.newStatus}
+                      {' · '}{entry.completedVisits}/{entry.plannedVisits} visits
+                      {entry.note && <p className="mt-1 whitespace-pre-wrap">{entry.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm">No visit progress recorded.</p>
+              )}
+            </section>
+            <section className="mt-6 border-t border-slate-300 pt-4">
+              <h2 className="font-semibold">Treatment cost</h2>
+              <p className="mt-2 text-sm">{formatCurrency(printTreatment.cost)}</p>
+            </section>
+            <footer className="mt-10 border-t border-slate-300 pt-4 text-xs">
+              This document reflects information entered by clinic staff. Review it
+              for accuracy before sharing with the patient.
+            </footer>
+          </article>
+        </>
       )}
     </section>
   )
