@@ -35,6 +35,20 @@ type Appointment = {
   rescheduleTime?: string
 }
 
+type AppointmentWaitlistStatus = 'Waiting' | 'Booked' | 'Removed'
+type WaitlistTimePreference = 'Any time' | 'Morning' | 'Evening'
+
+type AppointmentWaitlistEntry = {
+  id: string
+  patientId: string
+  patientName: string
+  preferredDate: string
+  timePreference: WaitlistTimePreference
+  reason: string
+  status: AppointmentWaitlistStatus
+  createdAt: string
+}
+
 type Patient = {
   id: string
   patientNumber?: string
@@ -45,6 +59,7 @@ type Patient = {
 
 const PATIENTS_STORAGE_KEY = 'joshi-dental-clinic-patients'
 const APPOINTMENTS_STORAGE_KEY = 'joshi-dental-clinic-appointments'
+const WAITLIST_STORAGE_KEY = 'joshi-dental-clinic-appointment-waitlist'
 
 function getLocalDateString() {
   const today = new Date()
@@ -493,18 +508,70 @@ function loadAppointments(): Appointment[] {
   }
 }
 
+function isWaitlistStatus(value: unknown): value is AppointmentWaitlistStatus {
+  return value === 'Waiting' || value === 'Booked' || value === 'Removed'
+}
+
+function loadWaitlist(): AppointmentWaitlistEntry[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(WAITLIST_STORAGE_KEY) || '[]')
+    if (!Array.isArray(parsed)) return []
+
+    const seenIds = new Set<string>()
+    return parsed.filter((value): value is AppointmentWaitlistEntry => {
+      if (!value || typeof value !== 'object') return false
+      const entry = value as Record<string, unknown>
+      if (
+        typeof entry.id !== 'string' ||
+        !entry.id.trim() ||
+        seenIds.has(entry.id) ||
+        typeof entry.patientId !== 'string' ||
+        !entry.patientId.trim() ||
+        typeof entry.patientName !== 'string' ||
+        !entry.patientName.trim() ||
+        typeof entry.preferredDate !== 'string' ||
+        (entry.preferredDate !== '' && !isValidDateString(entry.preferredDate)) ||
+        !['Any time', 'Morning', 'Evening'].includes(String(entry.timePreference)) ||
+        typeof entry.reason !== 'string' ||
+        !isWaitlistStatus(entry.status) ||
+        typeof entry.createdAt !== 'string' ||
+        !Number.isFinite(Date.parse(entry.createdAt))
+      ) {
+        return false
+      }
+
+      seenIds.add(entry.id)
+      return true
+    })
+  } catch {
+    return []
+  }
+}
+
 export function AppointmentsPage({
   role,
   demoMode = false,
+  clinicName = 'Joshi Dental Clinic',
 }: {
   role: ClinicRole | null
   demoMode?: boolean
+  clinicName?: string
 }) {
   const navigate = useNavigate()
   const canDeleteRecords = demoMode || role === 'admin'
   const [searchParams] = useSearchParams()
   const [patients, setPatients] = useState<Patient[]>(loadPatients)
   const [appointments, setAppointments] = useState<Appointment[]>(loadAppointments)
+  const [waitlist, setWaitlist] = useState<AppointmentWaitlistEntry[]>(loadWaitlist)
+  const [showWaitlistForm, setShowWaitlistForm] = useState(false)
+  const [waitlistPatientId, setWaitlistPatientId] = useState('')
+  const [waitlistPreferredDate, setWaitlistPreferredDate] = useState('')
+  const [waitlistTimePreference, setWaitlistTimePreference] =
+    useState<WaitlistTimePreference>('Any time')
+  const [waitlistReason, setWaitlistReason] = useState('')
+  const [waitlistError, setWaitlistError] = useState('')
+  const [releasedSlot, setReleasedSlot] = useState<{ date: string; time: string } | null>(null)
+  const [reminderClock, setReminderClock] = useState(() => Date.now())
   const [patientSearch, setPatientSearch] = useState(() => {
     const patientId = searchParams.get('patientId')
     const linkedPatient = loadPatients().find((patient) => patient.id === patientId)
@@ -553,6 +620,11 @@ export function AppointmentsPage({
     () => searchParams.get('appointmentId'),
   )
 
+  useEffect(() => {
+    const intervalId = window.setInterval(() => setReminderClock(Date.now()), 60_000)
+    return () => window.clearInterval(intervalId)
+  }, [])
+
   const selectedDateIsSunday = isSunday(form.date)
   const daySlots = useMemo(
     () => getDaySlots(form.date, appointments, editingId),
@@ -572,6 +644,26 @@ export function AppointmentsPage({
       JSON.stringify(updatedAppointments),
     )
   }
+
+  const saveWaitlist = (updatedWaitlist: AppointmentWaitlistEntry[]) => {
+    setWaitlist(updatedWaitlist)
+    persistClinicData(WAITLIST_STORAGE_KEY, JSON.stringify(updatedWaitlist))
+  }
+
+  const remindersDue = useMemo(() => {
+    const windowEnd = reminderClock + 24 * 60 * 60 * 1000
+    return appointments
+      .filter((appointment) => {
+        if (appointment.status !== 'Scheduled') return false
+        const appointmentTime = new Date(
+          `${appointment.date}T${appointment.time}:00`,
+        ).getTime()
+        return appointmentTime > reminderClock && appointmentTime <= windowEnd
+      })
+      .sort((left, right) =>
+        `${left.date} ${left.time}`.localeCompare(`${right.date} ${right.time}`),
+      )
+  }, [appointments, reminderClock])
 
   const visibleAppointments = useMemo(() => {
     const query = appointmentSearch.trim().toLowerCase()
@@ -628,6 +720,57 @@ export function AppointmentsPage({
     })
     setFormError('')
     setShowForm(true)
+  }
+
+  const addWaitlistEntry = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setWaitlistError('')
+
+    const patient = patients.find((currentPatient) => currentPatient.id === waitlistPatientId)
+    if (!patient) {
+      setWaitlistError('Select a patient from the clinic records.')
+      return
+    }
+    if (waitlistPreferredDate && !isValidDateString(waitlistPreferredDate)) {
+      setWaitlistError('Choose a valid preferred date.')
+      return
+    }
+    if (
+      waitlist.some(
+        (entry) => entry.patientId === patient.id && entry.status === 'Waiting',
+      )
+    ) {
+      setWaitlistError('This patient is already on the active waitlist.')
+      return
+    }
+
+    const entry: AppointmentWaitlistEntry = {
+      id: crypto.randomUUID(),
+      patientId: patient.id,
+      patientName: patient.name,
+      preferredDate: waitlistPreferredDate,
+      timePreference: waitlistTimePreference,
+      reason: waitlistReason.trim(),
+      status: 'Waiting',
+      createdAt: new Date().toISOString(),
+    }
+    saveWaitlist([entry, ...waitlist])
+    setWaitlistPatientId('')
+    setWaitlistPreferredDate('')
+    setWaitlistTimePreference('Any time')
+    setWaitlistReason('')
+    setShowWaitlistForm(false)
+  }
+
+  const updateWaitlistStatus = (
+    entryId: string,
+    status: AppointmentWaitlistStatus,
+  ) => {
+    saveWaitlist(
+      waitlist.map((entry) =>
+        entry.id === entryId ? { ...entry, status } : entry,
+      ),
+    )
   }
 
   const handleAppointmentDateChange = (date: string) => {
@@ -1020,6 +1163,11 @@ export function AppointmentsPage({
       rescheduleDate: statusAction.rescheduleDate,
       rescheduleTime: statusAction.rescheduleTime,
     }
+    const slotToOffer =
+      pendingStatus.status === 'Cancelled' &&
+      new Date(`${appointment.date}T${appointment.time}:00`).getTime() > Date.now()
+        ? { date: appointment.date, time: appointment.time }
+        : null
 
     const rescheduledAppointment =
       requiresReschedule &&
@@ -1049,6 +1197,7 @@ export function AppointmentsPage({
       ...(rescheduledAppointment ? [rescheduledAppointment] : []),
     ])
     closeStatusAction()
+    if (slotToOffer) setReleasedSlot(slotToOffer)
 
     if (pendingStatus.status === 'Completed') {
       setConfirmation({
@@ -1144,6 +1293,69 @@ export function AppointmentsPage({
           </button>
         </div>
       </div>
+
+      {remindersDue.length > 0 && (
+        <section
+          aria-labelledby="appointment-reminders-heading"
+          className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5"
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2
+                id="appointment-reminders-heading"
+                className="font-display text-xl font-semibold text-amber-950"
+              >
+                Reminders to send
+              </h2>
+              <p className="mt-1 text-sm text-amber-900/75">
+                Scheduled appointments in the next 24 hours. WhatsApp opens a
+                prefilled message; staff must review and send it manually.
+              </p>
+            </div>
+            <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-amber-900">
+              {remindersDue.length} due
+            </span>
+          </div>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {remindersDue.map((appointment) => {
+              const patient = patients.find(
+                (currentPatient) => currentPatient.id === appointment.patientId,
+              )
+              const message = `${clinicName}: Reminder for your appointment on ${formatDate(appointment.date)} at ${appointment.time}. Please reply to this message or contact the clinic if you need to change your appointment. Patient ID: ${patient?.patientNumber || '—'}.`
+              const whatsappUrl = getWhatsAppUrl(patient?.phone || '', message)
+              return (
+                <div
+                  key={appointment.id}
+                  className="flex flex-col gap-3 rounded-xl border border-amber-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div>
+                    <p className="font-semibold text-clinic-ink">
+                      {appointment.patientName}
+                    </p>
+                    <p className="mt-1 text-sm text-clinic-ink/60">
+                      {formatDate(appointment.date)} at {appointment.time}
+                    </p>
+                  </div>
+                  {whatsappUrl ? (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg bg-[#25D366] px-4 py-2.5 text-center text-xs font-semibold text-white hover:bg-[#20bd5a]"
+                    >
+                      Open WhatsApp reminder
+                    </a>
+                  ) : (
+                    <span className="text-xs font-medium text-clinic-ink/50">
+                      No mobile number on file
+                    </span>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="mt-6 rounded-2xl border border-clinic-line bg-white p-3 shadow-sm sm:p-4">
         <div className="grid gap-3 sm:grid-cols-[180px_1fr_1fr]">
@@ -1566,6 +1778,205 @@ export function AppointmentsPage({
         )}
       </div>
 
+      {releasedSlot && waitlist.some((entry) => entry.status === 'Waiting') && (
+        <section className="mt-6 rounded-2xl border border-clinic-teal/25 bg-clinic-teal/5 p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-clinic-ink">
+                Offer the released slot
+              </h2>
+              <p className="mt-1 text-sm text-clinic-ink/60">
+                {formatDate(releasedSlot.date)} at {releasedSlot.time}. Choose a
+                waiting patient to prepare a WhatsApp offer.
+              </p>
+              <p className="mt-1 text-xs text-clinic-ink/50">
+                Opening WhatsApp does not send the message or change the
+                waitlist status.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReleasedSlot(null)}
+              className="rounded-lg border border-clinic-line bg-white px-3 py-2 text-xs font-semibold text-clinic-ink/70"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {waitlist
+              .filter((entry) => entry.status === 'Waiting')
+              .map((entry) => {
+                const patient = patients.find(
+                  (currentPatient) => currentPatient.id === entry.patientId,
+                )
+                const whatsappUrl = getWhatsAppUrl(
+                  patient?.phone || '',
+                  `${clinicName}: A slot has opened on ${formatDate(releasedSlot.date)} at ${releasedSlot.time}. Please reply to this message if you would like us to book it for you. This is an offer only; your appointment is not booked yet.`,
+                )
+                return whatsappUrl ? (
+                  <a
+                    key={entry.id}
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-xl bg-[#25D366] px-4 py-3 text-sm font-semibold text-white hover:bg-[#20bd5a]"
+                  >
+                    Offer to {entry.patientName}
+                  </a>
+                ) : null
+              })}
+          </div>
+        </section>
+      )}
+
+      <section className="mt-6 rounded-2xl border border-clinic-line bg-white p-5 shadow-sm">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-2xl text-clinic-ink">
+              Cancellation waitlist
+            </h2>
+            <p className="mt-1 text-sm text-clinic-ink/55">
+              Staff-managed list for patients who want an earlier or different
+              appointment. No public booking link is provided.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setWaitlistError('')
+              setShowWaitlistForm((shown) => !shown)
+            }}
+            className="rounded-xl bg-clinic-teal px-4 py-3 text-sm font-semibold text-white hover:bg-clinic-teal/90"
+          >
+            {showWaitlistForm ? 'Close form' : 'Add to waitlist'}
+          </button>
+        </div>
+
+        {showWaitlistForm && (
+          <form
+            onSubmit={addWaitlistEntry}
+            className="mt-5 grid gap-4 rounded-xl border border-clinic-line bg-clinic-paper/60 p-4 md:grid-cols-2"
+          >
+            <label className="block text-sm font-semibold text-clinic-ink">
+              Patient
+              <select
+                value={waitlistPatientId}
+                onChange={(event) => setWaitlistPatientId(event.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-clinic-line bg-white px-3 py-3 text-sm font-normal"
+                required
+              >
+                <option value="">Select a patient</option>
+                {patients.map((patient) => (
+                  <option key={patient.id} value={patient.id}>
+                    {patient.name} — {patient.phone}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-sm font-semibold text-clinic-ink">
+              Preferred date (optional)
+              <input
+                type="date"
+                min={getToday()}
+                value={waitlistPreferredDate}
+                onChange={(event) => setWaitlistPreferredDate(event.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-clinic-line bg-white px-3 py-3 text-sm font-normal"
+              />
+            </label>
+            <label className="block text-sm font-semibold text-clinic-ink">
+              Time preference
+              <select
+                value={waitlistTimePreference}
+                onChange={(event) =>
+                  setWaitlistTimePreference(event.target.value as WaitlistTimePreference)
+                }
+                className="mt-1.5 w-full rounded-xl border border-clinic-line bg-white px-3 py-3 text-sm font-normal"
+              >
+                <option>Any time</option>
+                <option>Morning</option>
+                <option>Evening</option>
+              </select>
+            </label>
+            <label className="block text-sm font-semibold text-clinic-ink">
+              Staff note (optional)
+              <input
+                type="text"
+                maxLength={500}
+                value={waitlistReason}
+                onChange={(event) => setWaitlistReason(event.target.value)}
+                placeholder="Availability request"
+                className="mt-1.5 w-full rounded-xl border border-clinic-line bg-white px-3 py-3 text-sm font-normal"
+              />
+            </label>
+            {waitlistError && (
+              <p role="alert" className="text-sm font-medium text-red-700 md:col-span-2">
+                {waitlistError}
+              </p>
+            )}
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                className="rounded-xl bg-clinic-teal px-5 py-3 text-sm font-semibold text-white hover:bg-clinic-teal/90"
+              >
+                Save waitlist entry
+              </button>
+            </div>
+          </form>
+        )}
+
+        {waitlist.length === 0 ? (
+          <p className="mt-5 rounded-xl border border-dashed border-clinic-line bg-clinic-paper p-6 text-center text-sm text-clinic-ink/55">
+            No patients are on the waitlist.
+          </p>
+        ) : (
+          <div className="mt-5 space-y-3">
+            {waitlist.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex flex-col gap-3 rounded-xl border border-clinic-line p-4 md:flex-row md:items-center md:justify-between"
+              >
+                <div>
+                  <p className="font-semibold text-clinic-ink">{entry.patientName}</p>
+                  <p className="mt-1 text-sm text-clinic-ink/55">
+                    {entry.preferredDate
+                      ? `Preferred ${formatDate(entry.preferredDate)}`
+                      : 'Any date'}
+                    {' · '}
+                    {entry.timePreference}
+                  </p>
+                  {entry.reason && (
+                    <p className="mt-1 text-xs text-clinic-ink/50">{entry.reason}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-clinic-paper px-3 py-1.5 text-xs font-semibold text-clinic-ink/65">
+                    {entry.status}
+                  </span>
+                  {entry.status === 'Waiting' && (
+                    <button
+                      type="button"
+                      onClick={() => updateWaitlistStatus(entry.id, 'Booked')}
+                      className="rounded-lg border border-clinic-line px-3 py-2 text-xs font-semibold text-clinic-teal hover:bg-clinic-paper"
+                    >
+                      Mark booked
+                    </button>
+                  )}
+                  {entry.status !== 'Removed' && (
+                    <button
+                      type="button"
+                      onClick={() => updateWaitlistStatus(entry.id, 'Removed')}
+                      className="rounded-lg px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {preponingAppointment && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl border-2 border-clinic-teal/25 bg-white p-6 shadow-2xl">
@@ -1595,7 +2006,7 @@ export function AppointmentsPage({
               <a
                 href={getWhatsAppUrl(
                   patients.find((patient) => patient.id === preponingAppointment.patientId)?.phone || '',
-                  `Joshi Dental Clinic: Would an earlier appointment be convenient for you? Your current booking is ${formatDate(preponingAppointment.date)} at ${preponingAppointment.time}. Please call 7090763509 if you are ready to reschedule. Patient ID: ${patients.find((patient) => patient.id === preponingAppointment.patientId)?.patientNumber || '—'}.`,
+                  `${clinicName}: Would an earlier appointment be convenient for you? Your current booking is ${formatDate(preponingAppointment.date)} at ${preponingAppointment.time}. Please reply or contact the clinic if you are ready to reschedule. Patient ID: ${patients.find((patient) => patient.id === preponingAppointment.patientId)?.patientNumber || '—'}.`,
                 ) || '#'}
                 target="_blank"
                 rel="noreferrer"
@@ -1661,7 +2072,7 @@ export function AppointmentsPage({
                 <a
                   href={getWhatsAppUrl(
                     confirmation.patientPhone,
-                    `Joshi Dental Clinic: Your appointment is ${confirmation.kind}. Patient ID: ${patients.find((patient) => patient.id === confirmation.appointment.patientId)?.patientNumber || '—'}. Date: ${formatDate(confirmation.appointment.date)} at ${confirmation.appointment.time}.`,
+                    `${clinicName}: Your appointment is ${confirmation.kind}. Patient ID: ${patients.find((patient) => patient.id === confirmation.appointment.patientId)?.patientNumber || '—'}. Date: ${formatDate(confirmation.appointment.date)} at ${confirmation.appointment.time}.`,
                   ) || '#'}
                   target="_blank"
                   rel="noreferrer"

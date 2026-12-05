@@ -143,7 +143,11 @@ function getExpiryStatus(expiryDate: string) {
   return 'good'
 }
 
-export function ReportsPage() {
+export function ReportsPage({
+  clinicName = 'Joshi Dental Clinic',
+}: {
+  clinicName?: string
+}) {
   const [fromDate, setFromDate] = useState(getStartOfMonth)
   const [toDate, setToDate] = useState(todayISO)
   const { session } = useClinicAuth()
@@ -484,6 +488,21 @@ export function ReportsPage() {
           {emailError}
         </p>
       )}
+      {session?.user.email && !isPlatformAdmin && (
+        <p className="rounded-xl border border-clinic-line bg-clinic-paper px-4 py-3 text-sm text-clinic-ink/65">
+          Email delivery requires the <code>email-clinic-report</code> Supabase
+          Edge Function and Resend secrets; GitHub Pages alone is not enough.{' '}
+          <a
+            href="https://github.com/anajdsce2022-star/dental-clinic-manager#emailing-a-report-to-the-signed-in-account"
+            target="_blank"
+            rel="noreferrer"
+            className="font-semibold text-clinic-teal underline"
+          >
+            View setup instructions
+          </a>
+          .
+        </p>
+      )}
 
       <div className="rounded-2xl border border-clinic-line bg-white p-5 shadow-sm print:hidden">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -565,7 +584,7 @@ export function ReportsPage() {
 
       <div className="hidden print:block">
         <p className="text-sm font-medium text-clinic-teal">
-          JOSHI DENTAL CLINIC
+          {clinicName.toUpperCase()}
         </p>
 
         <h1 className="mt-1 font-display text-3xl font-semibold">
@@ -846,7 +865,7 @@ export function ReportsPage() {
       </ReportSection>
 
       <p className="pb-6 text-center text-xs text-clinic-ink/40 print:hidden">
-        JOSHI DENTAL CLINIC • Reports generated from the
+        {clinicName.toUpperCase()} • Reports generated from the
         clinic application data
       </p>
     </section>

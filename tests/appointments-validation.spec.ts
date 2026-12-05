@@ -153,6 +153,64 @@ test('appointments page opens correctly', async ({ page, gotoRoute }) => {
   ).toBeVisible()
 })
 
+test('shows manual WhatsApp reminders for scheduled visits in the next 24 hours', async ({
+  page,
+  gotoRoute,
+}) => {
+  await gotoRoute('/appointments')
+  const upcoming = await page.evaluate(() => {
+    const date = new Date(Date.now() + 60 * 60 * 1000)
+    const pad = (value: number) => String(value).padStart(2, '0')
+    return {
+      date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
+      time: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    }
+  })
+  await seedAppointments(page, [
+    appointment({ date: upcoming.date, time: upcoming.time }),
+  ])
+
+  await expect(page.getByRole('heading', { name: 'Reminders to send' })).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Open WhatsApp reminder' }),
+  ).toHaveAttribute('href', /wa\.me/)
+  await expect(
+    page.getByText('staff must review and send it manually.', { exact: false }),
+  ).toBeVisible()
+})
+
+test('adds a patient to the staff-managed cancellation waitlist', async ({
+  page,
+  gotoRoute,
+}) => {
+  await gotoRoute('/appointments')
+  await seedPatient(page)
+
+  await page.getByRole('button', { name: 'Add to waitlist' }).click()
+  await page.getByLabel('Patient').selectOption(PATIENT.id)
+  await page.getByLabel('Preferred date (optional)').fill(MONDAY)
+  await page.getByLabel('Time preference').selectOption('Morning')
+  await page.getByLabel('Staff note (optional)').fill('Earlier appointment requested')
+  await page.getByRole('button', { name: 'Save waitlist entry' }).click()
+
+  await expect(page.getByText('Appointment Test Patient', { exact: true })).toBeVisible()
+  await expect(page.getByText('Preferred 05 Jan 2099')).toBeVisible()
+
+  const saved = await page.evaluate(() => {
+    return JSON.parse(
+      localStorage.getItem('joshi-dental-clinic-appointment-waitlist') || '[]',
+    )
+  })
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({
+    patientId: PATIENT.id,
+    patientName: PATIENT.name,
+    preferredDate: MONDAY,
+    timePreference: 'Morning',
+    status: 'Waiting',
+  })
+})
+
 test('new appointment form matches the real modal structure', async ({
   page,
   gotoRoute,

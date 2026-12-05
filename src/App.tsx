@@ -9,6 +9,7 @@ import { ReportsPage } from './features/reports/ReportsPage'
 import { ExpensesPage } from './features/expenses/ExpensesPage'
 import { LoginPage } from './features/auth/LoginPage'
 import { PasswordResetPage } from './features/auth/PasswordResetPage'
+import { ClinicNameSetupPage } from './features/auth/ClinicNameSetupPage'
 import { HelpdeskPage } from './features/helpdesk/HelpdeskPage'
 import { PlatformAdminPage } from './features/admin/PlatformAdminPage'
 import { ClinicDataSyncGate } from './lib/clinicDataSync'
@@ -27,7 +28,7 @@ function getGreeting() {
   return 'Welcome back.'
 }
 
-function Dashboard() {
+function Dashboard({ clinicName }: { clinicName: string }) {
   const greeting = getGreeting()
 
   const today = new Date()
@@ -170,7 +171,7 @@ function Dashboard() {
   return (
     <section>
       <p className="text-sm font-medium text-clinic-teal">
-        JOSHI DENTAL CLINIC
+        {clinicName}
       </p>
 
       <h1 className="mt-2 font-display text-4xl font-semibold text-clinic-ink">
@@ -324,6 +325,7 @@ function App() {
     error,
     demoMode,
     demoAuthenticated,
+    setClinicName,
     signOut,
   } = useClinicAuth()
   const { pathname, search } = useLocation()
@@ -377,6 +379,10 @@ function App() {
       )
     }
 
+    if (!platformAdmin && membership.clinicName === 'Private clinic') {
+      return <ClinicNameSetupPage onComplete={setClinicName} />
+    }
+
     return (
       <ClinicDataSyncGate
         clinicId={platformAdmin && requestedClinicId ? requestedClinicId : membership.clinicId}
@@ -385,6 +391,7 @@ function App() {
         <ClinicApp
           role={platformAdmin ? 'admin' : membership.role}
           platformAdmin={platformAdmin}
+          clinicName={platformAdmin && requestedClinicId ? 'Clinic workspace' : membership.clinicName}
           onSignOut={signOut}
         />
       </ClinicDataSyncGate>
@@ -397,7 +404,7 @@ function App() {
     return <Navigate to="/dashboard" replace />
   }
 
-  return <ClinicApp demoMode role={null} onSignOut={signOut} />
+  return <ClinicApp demoMode role={null} clinicName="Joshi Dental Clinic" onSignOut={signOut} />
 }
 
 function AccessMessage({
@@ -453,19 +460,21 @@ function ClinicApp({
   demoMode = false,
   role,
   platformAdmin = false,
+  clinicName,
   onSignOut,
 }: {
   demoMode?: boolean
   role: ClinicRole | null
   platformAdmin?: boolean
+  clinicName: string
   onSignOut?: () => Promise<void>
 }) {
   return (
     <div className="min-h-screen bg-clinic-paper text-clinic-ink">
-      <Sidebar role={role} platformAdmin={platformAdmin} />
+      <Sidebar role={role} platformAdmin={platformAdmin} clinicName={clinicName} />
 
       <main className="lg:pl-64">
-        <Header demoMode={demoMode} onSignOut={onSignOut} />
+        <Header clinicName={clinicName} demoMode={demoMode} onSignOut={onSignOut} />
 
         <MobileNavigation role={role} platformAdmin={platformAdmin} />
 
@@ -500,27 +509,27 @@ function ClinicApp({
 
             <Route
               path="/dashboard"
-              element={<Dashboard />}
+              element={<Dashboard clinicName={clinicName} />}
             />
 
             <Route
               path="/patients"
-              element={<PatientsPage role={role} demoMode={demoMode} />}
+              element={<PatientsPage role={role} demoMode={demoMode} clinicName={clinicName} />}
             />
 
             <Route
               path="/appointments"
-              element={<AppointmentsPage role={role} demoMode={demoMode} />}
+              element={<AppointmentsPage role={role} demoMode={demoMode} clinicName={clinicName} />}
             />
 
             <Route
               path="/treatments"
-              element={<TreatmentsPage role={role} demoMode={demoMode} />}
+              element={<TreatmentsPage role={role} demoMode={demoMode} clinicName={clinicName} />}
             />
 
             <Route
               path="/billing"
-              element={<BillingPage role={role} demoMode={demoMode} />}
+              element={<BillingPage role={role} demoMode={demoMode} clinicName={clinicName} />}
             />
 
             <Route
@@ -535,12 +544,12 @@ function ClinicApp({
 
             <Route
               path="/reports"
-              element={<ReportsPage />}
+              element={<ReportsPage clinicName={clinicName} />}
             />
 
             <Route
               path="/reports/patient/:patientId"
-              element={<ReportsPage />}
+              element={<ReportsPage clinicName={clinicName} />}
             />
 
             <Route
@@ -626,15 +635,17 @@ function PlatformAdminShell({
 function Sidebar({
   role,
   platformAdmin,
+  clinicName,
 }: {
   role: ClinicRole | null
   platformAdmin: boolean
+  clinicName: string
 }) {
   return (
     <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-clinic-line bg-white px-5 py-7 lg:block">
       <div className="mb-10">
         <div className="font-display text-xl font-semibold text-clinic-teal">
-          JOSHI DENTAL CLINIC
+          {clinicName}
         </div>
 
         <div className="mt-1 text-xs text-clinic-ink/45">
@@ -702,9 +713,11 @@ function Sidebar({
 }
 
 function Header({
+  clinicName,
   demoMode,
   onSignOut,
 }: {
+  clinicName: string
   demoMode: boolean
   onSignOut?: () => Promise<void>
 }) {
@@ -730,7 +743,7 @@ function Header({
         </div>
 
         <div className="text-sm font-semibold">
-          JOSHI DENTAL CLINIC
+          {clinicName}
         </div>
       </div>
 

@@ -86,6 +86,12 @@ async function mockAuthAndMembership(
   await page.route('**/rest/v1/clinic_members**', async (route) => {
     await route.fulfill({ json: { clinic_id: clinicId, role } })
   })
+
+  await page.route('**/rest/v1/clinics**', async (route) => {
+    await route.fulfill({
+      json: { id: clinicId, name: 'Joshi Dental Clinic' },
+    })
+  })
 }
 
 async function signIn(
@@ -190,7 +196,8 @@ test('doctor delete actions across clinic screens route to Helpdesk', async ({
   const treatmentId = '66666666-6666-4666-8666-666666666666'
   const invoiceId = '77777777-7777-4777-8777-777777777777'
   const expenseId = '88888888-8888-4888-8888-888888888888'
-  const today = new Date().toISOString().slice(0, 10)
+  const localToday = new Date()
+  const today = `${localToday.getFullYear()}-${String(localToday.getMonth() + 1).padStart(2, '0')}-${String(localToday.getDate()).padStart(2, '0')}`
   let clinicDeleteRequests = 0
   const dialogs: string[] = []
   const clinicRows = [

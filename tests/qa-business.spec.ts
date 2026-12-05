@@ -215,6 +215,52 @@ test('treatment dates must form a valid clinical sequence', async ({ page, gotoR
   await expect(page.getByText(/next visit.*start date|valid date sequence/i)).toBeVisible()
 })
 
+test('treatment form selects FDI teeth and prints the clinician-authored document', async ({
+  page,
+  gotoRoute,
+}) => {
+  await page.evaluate(() => {
+    localStorage.setItem(
+      'joshi-dental-clinic-patients',
+      JSON.stringify([{ id: 'p1', name: 'Asha Rao', phone: '9876543210' }]),
+    )
+    localStorage.setItem(
+      'joshi-dental-clinic-treatments',
+      JSON.stringify([{
+        id: 't1',
+        patientId: 'p1',
+        patientName: 'Asha Rao',
+        treatmentName: 'Root canal',
+        tooth: '16',
+        diagnosis: 'Clinician-entered diagnosis',
+        status: 'Planned',
+        plannedVisits: 2,
+        completedVisits: 0,
+        cost: 500,
+        startDate: '2026-09-10',
+        nextVisit: '2026-09-17',
+        notes: 'Review at the next visit.',
+        prescription: 'Clinician-entered instructions.',
+      }]),
+    )
+  })
+
+  await gotoRoute('treatments')
+  await page.evaluate(() => {
+    window.print = () => {}
+  })
+  await page.getByRole('button', { name: 'Print', exact: true }).click()
+  const printDocument = page.locator('.treatment-print-document')
+  await expect(printDocument).toContainText('Treatment plan and visit summary')
+  await expect(printDocument).toContainText('Clinician-entered instructions.')
+
+  await page.getByRole('button', { name: '+ New Treatment' }).click()
+  const toothInput = page.getByRole('textbox', { name: 'Tooth / teeth' })
+  await page.getByRole('button', { name: 'FDI tooth 16' }).click()
+  await page.getByRole('button', { name: 'FDI tooth 17' }).click()
+  await expect(toothInput).toHaveValue('16, 17')
+})
+
 test('dashboard and reports agree on zero-stock alerts', async ({ page, gotoRoute }) => {
   await page.evaluate(() => {
     localStorage.setItem(

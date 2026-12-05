@@ -49,7 +49,6 @@ const STORAGE_KEY = 'joshi-dental-clinic-patients'
 const APPOINTMENTS_STORAGE_KEY =
   'joshi-dental-clinic-appointments'
 
-const PREPONEMENT_NUMBER = '7090763509'
 
 const MAX_NAME_LENGTH = 200
 const MAX_AGE_LENGTH = 3
@@ -696,6 +695,7 @@ function imageDataUrlToImage(
 
 async function createPatientPdf(
   patient: Patient,
+  clinicName: string,
 ) {
   const pdf = new jsPDF()
 
@@ -706,7 +706,7 @@ async function createPatientPdf(
   pdf.setFontSize(20)
   pdf.setFont('helvetica', 'bold')
   pdf.text(
-    'Joshi Dental Clinic',
+    clinicName,
     left,
     y,
   )
@@ -978,9 +978,11 @@ async function createPatientPdf(
 export function PatientsPage({
   role,
   demoMode = false,
+  clinicName = 'Joshi Dental Clinic',
 }: {
   role: ClinicRole | null
   demoMode?: boolean
+  clinicName?: string
 }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -1587,11 +1589,11 @@ export function PatientsPage({
       'your patient record'
 
     const message =
-      `Joshi Dental Clinic: Would an earlier appointment be convenient for you? ` +
+      `${clinicName}: Would an earlier appointment be convenient for you? ` +
       `Your current booking is ${formatDate(
         appointment.date,
       )} at ${appointment.time}. ` +
-      `Please call ${PREPONEMENT_NUMBER} if you are ready to reschedule. ` +
+      'Please reply or contact the clinic if you are ready to reschedule. ' +
       `Patient ID: ${patientId}.`
 
     return getWhatsAppUrl(
@@ -1606,10 +1608,10 @@ export function PatientsPage({
     if (!phone) return
 
     try {
-      await createPatientPdf(patient)
+      await createPatientPdf(patient, clinicName)
 
       const reportMessage =
-        `Joshi Dental Clinic patient report for ${patient.name}. ` +
+        `${clinicName} patient report for ${patient.name}. ` +
         `Patient ID: ${patient.patientNumber || 'Not assigned'}. ` +
         `Please find attached PDF report of OPD.`
 
@@ -2123,7 +2125,7 @@ export function PatientsPage({
 
               <button
                 type="button"
-                onClick={() => createPatientPdf(selectedPatient)}
+                onClick={() => createPatientPdf(selectedPatient, clinicName)}
                 className="rounded-xl border border-clinic-teal px-5 py-3 text-sm font-semibold text-clinic-teal hover:bg-clinic-paper"
               >
                 Download PDF

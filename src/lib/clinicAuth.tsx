@@ -63,18 +63,21 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !session) return
+    const client = supabase
+    if (!client || !session) return
 
     let active = true
     const userId = session.user.id
 
-    void supabase
-      .from('clinic_members')
-      .select('clinic_id, role')
-      .eq('user_id', userId)
-      .eq('is_active', true)
-      .maybeSingle()
-      .then(({ data, error: membershipError }) => {
+    void (async () => {
+      try {
+        const { data, error: membershipError } = await client
+          .from('clinic_members')
+          .select('clinic_id, role')
+          .eq('user_id', userId)
+          .eq('is_active', true)
+          .maybeSingle()
+
         if (!active) return
 
         if (membershipError) {
@@ -92,17 +95,56 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
             membership: null,
             error: 'This account does not have an active clinic role.',
           })
-        } else {
+          return
+        }
+
+        if (!data || (data.role !== 'admin' && data.role !== 'doctor')) {
           setMembershipResult({
             userId,
-            membership: {
-              clinicId: data.clinic_id,
-              role: data.role,
-            },
-            error: null,
+            membership: null,
+            error: 'This account does not have an active clinic role.',
           })
+          return
         }
-      })
+
+        const { data: clinic, error: clinicError } = await client
+          .from('clinics')
+          .select('name')
+          .eq('id', data.clinic_id)
+          .maybeSingle()
+
+        if (!active) return
+        if (clinicError || !clinic || typeof clinic.name !== 'string') {
+          setMembershipResult({
+            userId,
+            membership: null,
+            error: `Could not load clinic details: ${clinicError?.message ?? 'Clinic was not found.'}`,
+          })
+          return
+        }
+
+        setMembershipResult({
+          userId,
+          membership: {
+            clinicId: data.clinic_id,
+            clinicName: clinic.name,
+            role: data.role,
+          },
+          error: null,
+        })
+      } catch (membershipLoadError) {
+        if (!active) return
+        const message =
+          membershipLoadError instanceof Error
+            ? membershipLoadError.message
+            : 'Unexpected clinic access error.'
+        setMembershipResult({
+          userId,
+          membership: null,
+          error: `Could not load clinic details: ${message}`,
+        })
+      }
+    })()
 
     return () => {
       active = false
@@ -157,6 +199,18 @@ export function ClinicAuthProvider({ children }: { children: ReactNode }) {
           password,
         })
         if (updateError) throw updateError
+      },
+      setClinicName: (name) => {
+        if (!session) return
+        setMembershipResult((current) => {
+          if (!current || current.userId !== session.user.id || !current.membership) {
+            return current
+          }
+          return {
+            ...current,
+            membership: { ...current.membership, clinicName: name },
+          }
+        })
       },
       signOut: async () => {
         if (demoMode) {

@@ -61,7 +61,7 @@ async function mockUser(
       await route.fulfill({
         json: [{
           id: clinicId,
-          name: 'Private clinic',
+          name: 'Bright Smile Dental Clinic',
           created_at: now,
         }],
       })
@@ -98,6 +98,7 @@ test('platform admin receives a separate analytics console', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible()
   await expect(page.getByText('Platform administration')).toBeVisible()
   await expect(page.getByText('Active accounts')).toBeVisible()
+  await expect(page.getByText('Bright Smile Dental Clinic')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open platform helpdesk' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open workspace' })).toBeVisible()
 })
